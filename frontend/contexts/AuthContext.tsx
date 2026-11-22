@@ -23,15 +23,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const stored = localStorage.getItem(TOKEN_STORAGE_KEY)
-    if (!stored) {
-      setIsLoading(false)
-      return
-    }
-    fetchMe(stored)
-      .then(({ user }) => {
-        setToken(stored)
-        setUser(user)
-      })
+
+    // State is only set from promise callbacks, never synchronously in the
+    // effect body, which avoids a cascading extra render on first load.
+    const restoring = stored
+      ? fetchMe(stored).then(({ user }) => {
+          setToken(stored)
+          setUser(user)
+        })
+      : Promise.resolve()
+
+    restoring
       .catch(() => {
         localStorage.removeItem(TOKEN_STORAGE_KEY)
       })

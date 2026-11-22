@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { User, Mail, Lock, ArrowRight, Loader2 } from 'lucide-react'
+import { User, Mail, Lock, ArrowRight, ArrowLeft, Loader2 } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
 import { BackendError } from '../../lib/backend'
 
@@ -42,6 +42,11 @@ export default function SignupPage() {
       <div className="orb orb-purple" style={{ width: 350, height: 350, bottom: 0, right: 0, opacity: 0.08 }} />
 
       <div className="relative z-10 w-full max-w-md">
+        <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-white/50 hover:text-white transition-colors mb-6">
+          <ArrowLeft size={14} />
+          Back to home
+        </Link>
+
         <div className="text-center mb-8">
           <h1 className="text-3xl font-bold mb-2">
             Create your <span className="gradient-text">account</span>
@@ -84,7 +89,7 @@ export default function SignupPage() {
             <label className="block text-sm font-medium text-white/70 mb-2">
               <Lock size={14} className="inline mr-1.5" />
               Password
-              <span className="text-white/30 font-normal ml-2">(min 8 characters)</span>
+              <span className="text-white/30 font-normal ml-2">(min 8 characters, and not found in a known data breach)</span>
             </label>
             <input
               type="password"

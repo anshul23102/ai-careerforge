@@ -160,7 +160,7 @@ export default function Home() {
 
           {/* Feature grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {dimensions.map((d, i) => (
+            {dimensions.map((d) => (
               <div
                 key={d.title}
                 className="group relative glass-strong rounded-3xl p-8 overflow-hidden card-3d"

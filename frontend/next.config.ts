@@ -1,6 +1,11 @@
 import type { NextConfig } from "next";
 import path from "node:path";
 
+// React's development build uses eval() for debugging features (such as
+// reconstructing call stacks), which a strict script-src blocks. Production
+// never uses eval, so it stays disallowed there.
+const isDev = process.env.NODE_ENV !== "production";
+
 const nextConfig: NextConfig = {
   // npm workspaces hoist shared deps (including `next` itself) to the
   // monorepo root's node_modules, one level above this project — point
@@ -23,7 +28,7 @@ const nextConfig: NextConfig = {
             value: [
               "default-src 'self'",
               // Next.js injects its own inline bootstrap/hydration scripts.
-              "script-src 'self' 'unsafe-inline'",
+              isDev ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'" : "script-src 'self' 'unsafe-inline'",
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' data: https:",
               "font-src 'self' data:",
