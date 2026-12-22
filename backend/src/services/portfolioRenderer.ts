@@ -1,4 +1,5 @@
 import type { Browser } from 'puppeteer-core'
+import { startSafeProxy } from './safeProxy'
 import { assertSafeUrl } from './urlSafety'
 
 const RENDER_TIMEOUT_MS = 10_000
@@ -16,9 +17,20 @@ const CHROME_PATH =
 // fetch returns just the empty SPA shell for these). Returns null on any
 // failure so callers can fall back to their plain-fetch result rather than
 // failing the whole request over one unreachable portfolio site.
-export async function renderPageHtml(url: string): Promise<string | null> {
+let lastRender: Promise<unknown> = Promise.resolve()
+
+// One browser at a time. Several at once would exhaust a small server.
+export function renderPageHtml(url: string): Promise<string | null> {
+  const next = lastRender.then(() => render(url))
+  lastRender = next
+  return next
+}
+
+async function render(url: string): Promise<string | null> {
   let browser: Browser | undefined
+  let proxy: Awaited<ReturnType<typeof startSafeProxy>> | undefined
   try {
+    proxy = await startSafeProxy()
     const puppeteer = (await import('puppeteer-core')).default
     browser = await puppeteer.launch({
       executablePath: CHROME_PATH,
@@ -28,7 +40,16 @@ export async function renderPageHtml(url: string): Promise<string | null> {
       // capabilities Chrome's own sandbox needs) — it trades away Chrome's
       // internal process sandbox, which the per-navigation URL allowlist
       // below and the container boundary itself are left to compensate for.
-      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+      args: [
+        '--no-sandbox',
+        '--disable-setuid-sandbox',
+        '--disable-dev-shm-usage',
+        `--proxy-server=http://127.0.0.1:${proxy.port}`,
+        // Chrome skips proxies for localhost unless told otherwise.
+        '--proxy-bypass-list=<-loopback>',
+        // WebRTC would send UDP around the proxy.
+        '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+      ],
     })
     const page = await browser.newPage()
 
@@ -50,6 +71,7 @@ export async function renderPageHtml(url: string): Promise<string | null> {
   } catch {
     return null
   } finally {
-    if (browser) await browser.close()
+    if (browser) await browser.close().catch(() => {})
+    proxy?.close()
   }
 }

@@ -4,11 +4,13 @@ import { useCallback, useEffect, useState } from 'react'
 import { AnimatePresence, animate, motion, useReducedMotion } from 'framer-motion'
 import {
   AlertTriangle, ArrowRight, Brain, Briefcase, Check, CheckCircle, CircleDashed, ClipboardList,
-  FileText, ListChecks, MessageSquare, Mic, Quote, RotateCcw, Scale, Share2, Target, TrendingUp, X,
+  FileText, ListChecks, MessageSquare, Mic, PenLine, Quote, RotateCcw, Scale, Share2, Target, TrendingUp, X,
 } from 'lucide-react'
 import Link from 'next/link'
-import type { AnalysisResult, Evidence, JobRequirement, ScoreKey, SkillCheck, SkillKey } from '@ai-careerforge/shared'
+import type { AnalysisResult, Evidence, InterviewFeedback, InterviewQuestion, JobRequirement, ResumeFix, ScoreKey, SkillCheck, SkillKey } from '@ai-careerforge/shared'
 import { getLevelColor } from '../lib/levels'
+import FeedbackItem from './FeedbackItem'
+import ResumeFixes from './ResumeFixes'
 import ShareModal from './ShareModal'
 
 interface ResultsDashboardProps {
@@ -22,6 +24,13 @@ interface ResultsDashboardProps {
     interview: 'none' | 'open' | 'completed'
     completedTasks: string[]
     onTasksChange: (tasks: string[]) => void
+    resumeFixes: ResumeFix[]
+    onRequestFixes: () => Promise<ResumeFix[]>
+  }
+  // Present only on the sample report for visitors.
+  sample?: {
+    fixes: ResumeFix[]
+    interview: { question: InterviewQuestion; answer: string; feedback: InterviewFeedback }
   }
 }
 
@@ -60,13 +69,24 @@ function skillVerdict({ self_rating, evidence }: SkillCheck): { label: string; c
   return self_rating <= 5 ? { label: 'You undersell this', color: '#c084fc' } : { label: 'Backed up', color: '#34d399' }
 }
 
-export default function ResultsDashboard({ result, candidateName, resolveShareUrl, owner }: ResultsDashboardProps) {
+export default function ResultsDashboard({ result, candidateName, resolveShareUrl, owner, sample }: ResultsDashboardProps) {
   const [isSharing, setIsSharing] = useState(false)
   const closeShare = useCallback(() => setIsSharing(false), [])
   const { score_breakdown: breakdown, confidence, job_match: jobMatch, skills_check: skills } = result
   const levelColor = getLevelColor(result.level)
   // Results from before evidence was tracked only have plain strengths.
   const strengths: Evidence[] = result.evidence ?? result.strengths.map((point) => ({ point, quote: null, source: null }))
+  const fixes = owner?.resumeFixes ?? sample?.fixes
+  const sections = [
+    { id: 'score', label: 'Score' },
+    jobMatch && { id: 'job', label: 'Job match' },
+    skills?.length && { id: 'skills', label: 'Skills' },
+    { id: 'strengths', label: 'Strengths' },
+    { id: 'fix', label: 'What to fix' },
+    fixes && { id: 'resume', label: 'Resume lines' },
+    sample && { id: 'interview', label: 'Interview' },
+    { id: 'plan', label: 'Plan' },
+  ].filter((x): x is { id: string; label: string } => !!x)
   const dimensions = ['technical', 'resume', 'portfolio', 'communication'] as const
 
   return (
@@ -79,6 +99,7 @@ export default function ResultsDashboard({ result, candidateName, resolveShareUr
             </span>
             AI CareerForge
           </Link>
+          {!owner && <Link href="/assess" className="btn-primary btn-small">Assess yourself</Link>}
           {owner && (
             <Link href="/history" className="text-sm font-medium text-white/60 hover:text-white transition-colors">History</Link>
           )}
@@ -104,8 +125,9 @@ export default function ResultsDashboard({ result, candidateName, resolveShareUr
 
           <div className="text-center md:text-left">
             <h1 className="text-3xl md:text-4xl font-bold text-white mb-4">
-              {candidateName ? <>Where you stand, <span className="gradient-text">{candidateName.split(' ')[0]}</span></> : 'Interview readiness report'}
+              {sample ? 'A sample report' : candidateName ? <>Where you stand, <span className="gradient-text">{candidateName.split(' ')[0]}</span></> : 'Interview readiness report'}
             </h1>
+            {sample && <p className="text-[#a5b4fc] mb-3">Riya is made up, but this is exactly what you get for your own resume and job post.</p>}
             <p className="text-white/70 leading-relaxed mb-3">{result.summary}</p>
             <p className="text-white/70 leading-relaxed">{result.hireability}</p>
             {confidence && (
@@ -117,10 +139,20 @@ export default function ResultsDashboard({ result, candidateName, resolveShareUr
         </div>
       </section>
 
+      <nav aria-label="Report sections" className="sticky top-14 z-40 glass-nav mb-10">
+        <ul className="max-w-5xl mx-auto px-4 flex gap-1 overflow-x-auto no-scrollbar">
+          {sections.map(({ id, label }) => (
+            <li key={id}>
+              <a href={`#${id}`} className="block whitespace-nowrap px-3 py-3.5 text-sm font-medium text-white/65 hover:text-white transition-colors">{label}</a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
       <div className="max-w-5xl mx-auto px-6 pb-16 space-y-16">
         {owner && <InterviewBanner assessmentId={owner.assessmentId} status={owner.interview} />}
 
-        <Section icon={<Scale size={22} className="text-purple-400" />} title="How your score adds up">
+        <Section id="score" icon={<Scale size={22} className="text-purple-400" />} title="How your score adds up">
           <div className="grid sm:grid-cols-2 gap-4">
             {dimensions.map((key) => {
               const { label, icon: Icon, color, rgb, what } = PARTS[key]
@@ -168,7 +200,7 @@ export default function ResultsDashboard({ result, candidateName, resolveShareUr
         {jobMatch && <JobMatch score={jobMatch.score} requirements={jobMatch.requirements} />}
 
         {skills && skills.length > 0 && (
-          <Section icon={<ListChecks size={22} className="text-blue-400" />} title="What you claim vs what you show">
+          <Section id="skills" icon={<ListChecks size={22} className="text-blue-400" />} title="What you claim vs what you show">
             <ul className="glass rounded-2xl divide-y divide-white/5">
               {skills.map((check) => {
                 const verdict = skillVerdict(check)
@@ -189,7 +221,7 @@ export default function ResultsDashboard({ result, candidateName, resolveShareUr
           </Section>
         )}
 
-        <Section icon={<CheckCircle size={22} className="text-green-400" />} title={candidateName ? 'Your strengths' : 'Strengths'}>
+        <Section id="strengths" icon={<CheckCircle size={22} className="text-green-400" />} title={candidateName ? 'Your strengths' : 'Strengths'}>
           <ul className="space-y-3">
             {strengths.map((item) => (
               <li key={item.point} className="glass rounded-2xl p-5" style={{ background: 'rgba(52,211,153,0.05)', borderColor: 'rgba(52,211,153,0.15)' }}>
@@ -200,7 +232,7 @@ export default function ResultsDashboard({ result, candidateName, resolveShareUr
           </ul>
         </Section>
 
-        <Section icon={<AlertTriangle size={22} className="text-yellow-400" />} title="What to fix first">
+        <Section id="fix" icon={<AlertTriangle size={22} className="text-yellow-400" />} title="What to fix first">
           <ul className="space-y-3">
             {[...result.improvements]
               .sort((a, b) => ['High', 'Medium', 'Low'].indexOf(a.priority) - ['High', 'Medium', 'Low'].indexOf(b.priority))
@@ -216,20 +248,34 @@ export default function ResultsDashboard({ result, candidateName, resolveShareUr
           </ul>
         </Section>
 
+        {fixes && (
+          <Section id="resume" icon={<PenLine size={22} className="text-[#a5b4fc]" />} title="Stronger resume lines">
+            <ResumeFixes fixes={fixes} onRequest={owner?.onRequestFixes} />
+          </Section>
+        )}
+
+        {sample && (
+          <Section id="interview" icon={<Mic size={22} className="text-purple-400" />} title="One of five graded answers">
+            <FeedbackItem number={1} {...sample.interview} />
+          </Section>
+        )}
+
         <ActionPlan plan={result.action_plan} done={owner?.completedTasks} onChange={owner?.onTasksChange} />
 
         <div className="glass-strong rounded-3xl p-8 sm:p-10 gradient-border text-center">
-          <h2 className="text-2xl font-bold text-white mb-3">{owner ? 'Made progress?' : 'See where you stand'}</h2>
+          <h2 className="text-2xl font-bold text-white mb-3">{owner ? 'Made progress?' : 'Now find out where you stand'}</h2>
           <p className="text-white/60 mb-8 max-w-md mx-auto">
             {owner
               ? 'Update your resume or GitHub, then reassess. Your answers are filled in for you, and your history shows the change.'
               : 'Get your own evidence-based score and a practice interview, free.'}
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
-            <button type="button" onClick={() => setIsSharing(true)} className="btn-ghost flex items-center justify-center gap-2">
-              <Share2 size={18} />
-              Share
-            </button>
+            {!sample && (
+              <button type="button" onClick={() => setIsSharing(true)} className="btn-ghost flex items-center justify-center gap-2">
+                <Share2 size={18} />
+                Share
+              </button>
+            )}
             <Link href={owner ? `/assess?from=${owner.assessmentId}` : '/assess'} className="btn-primary flex items-center justify-center gap-2">
               {owner ? <><RotateCcw size={18} />Reassess</> : <>Assess yourself<ArrowRight size={18} /></>}
             </Link>
@@ -246,9 +292,9 @@ export default function ResultsDashboard({ result, candidateName, resolveShareUr
   )
 }
 
-function Section({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) {
+function Section({ id, icon, title, children }: { id: string; icon: React.ReactNode; title: string; children: React.ReactNode }) {
   return (
-    <section>
+    <section id={id} className="scroll-mt-32">
       <h2 className="text-2xl font-bold text-white mb-6 flex items-center gap-2.5">{icon}{title}</h2>
       {children}
     </section>
@@ -333,31 +379,11 @@ function JobMatch({ score, requirements }: { score: number; requirements: JobReq
     (a, b) => Number(b.importance === 'must') - Number(a.importance === 'must') || order[a.status] - order[b.status]
   )
   return (
-    <Section icon={<ClipboardList size={22} className="text-amber-400" />} title="Match with this job">
+    <Section id="job" icon={<ClipboardList size={22} className="text-amber-400" />} title="Match with this job">
       <p className="text-white/70 mb-5">
         You can back up <strong className="text-white">{score}%</strong> of what this job asks for. Must-haves count double.
       </p>
-      <ul className="glass rounded-2xl divide-y divide-white/5">
-        {sorted.map((item) => {
-          const { label, color, icon: Icon } = STATUS[item.status]
-          return (
-            <li key={item.requirement} className="p-5 flex gap-4">
-              <span className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0" style={{ background: `${color}1f`, color }}>
-                <Icon size={15} />
-              </span>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <h3 className="font-semibold text-white">{item.requirement}</h3>
-                  <span className="text-sm" style={{ color }}>{label}</span>
-                  <span className="text-xs text-white/50">{item.importance === 'must' ? 'Must have' : 'Nice to have'}</span>
-                </div>
-                <Proof quote={item.quote} source={item.source} />
-                {item.status !== 'met' && item.advice && <p className="text-white/70 text-sm leading-relaxed mt-2">{item.advice}</p>}
-              </div>
-            </li>
-          )
-        })}
-      </ul>
+      <RequirementList requirements={sorted} />
     </Section>
   )
 }
@@ -369,7 +395,7 @@ function ActionPlan({ plan, done = [], onChange }: {
 }) {
   const total = plan.reduce((sum, phase) => sum + phase.tasks.length, 0)
   return (
-    <Section icon={<ArrowRight size={22} className="text-blue-400" />} title="Action plan">
+    <Section id="plan" icon={<ArrowRight size={22} className="text-blue-400" />} title="Action plan">
       {onChange && <p className="text-white/60 text-sm mb-5">{done.length} of {total} done. Tick things off as you go, we remember.</p>}
       <div className="grid md:grid-cols-3 gap-4">
         {plan.map((phase, i) => (
@@ -400,5 +426,31 @@ function ActionPlan({ plan, done = [], onChange }: {
         ))}
       </div>
     </Section>
+  )
+}
+
+export function RequirementList({ requirements }: { requirements: JobRequirement[] }) {
+  return (
+    <ul className="glass rounded-2xl divide-y divide-white/5">
+      {requirements.map((item) => {
+        const { label, color, icon: Icon } = STATUS[item.status]
+        return (
+          <li key={item.requirement} className="p-5 flex gap-4">
+            <span className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0" style={{ background: `${color}1f`, color }}>
+              <Icon size={15} />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <h3 className="font-semibold text-white">{item.requirement}</h3>
+                <span className="text-sm" style={{ color }}>{label}</span>
+                <span className="text-xs text-white/50">{item.importance === 'must' ? 'Must have' : 'Nice to have'}</span>
+              </div>
+              <Proof quote={item.quote} source={item.source} />
+              {item.status !== 'met' && item.advice && <p className="text-white/70 text-sm leading-relaxed mt-2">{item.advice}</p>}
+            </div>
+          </li>
+        )
+      })}
+    </ul>
   )
 }

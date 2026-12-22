@@ -12,10 +12,12 @@ Live app: https://ai-careerforge.vercel.app
 4. **Evidence check.** The model scores each part and must quote its proof. Code then checks that every quote really occurs in the source text. A quote that does not is dropped, and a job requirement without one cannot count as fully met.
 5. **Job match.** Each requirement in the pasted job post is marked shown, partly shown, or not shown, with advice for the gaps.
 6. **Claimed vs shown.** Self-ratings never affect the score. They are compared with the evidence to show where someone oversells or undersells themselves.
-7. **Practice interview.** Five questions written from the candidate's own projects and gaps. Each answer is graded for substance, clarity, and specificity, and the result updates the score.
-8. **Progress.** Action plan tasks can be ticked off, reassessing starts from the previous answers, and the history page charts the score over time.
-9. **Sharing.** The owner can publish a read-only link and revoke it at any time. It never exposes the resume, contact links, resume quotes, self-ratings, job match, or interview answers.
-10. **Data control.** Any assessment can be deleted, and an account can be deleted together with everything stored about it.
+7. **Practice interview.** Five questions written from the candidate's own projects and gaps. Each answer is graded for substance, clarity, and specificity, and the result updates the score. Answers can be typed or spoken: the browser turns speech into text, and pace and filler words are counted on the device. After the feedback, any question can be tried again for practice without changing the score.
+8. **Resume rewrites.** On request, up to five weak lines are rewritten. Code drops any rewrite that adds a number or a meaningful word the resume does not contain, so missing facts appear as questions in brackets.
+9. **Progress.** Action plan tasks can be ticked off, reassessing starts from the previous answers, and the history page charts the score over time.
+10. **Sharing.** The owner can publish a read-only link and revoke it at any time. It never exposes the resume, contact links, resume quotes, self-ratings, job match, or interview answers.
+11. **Data control.** Any assessment can be deleted, and an account can be deleted together with everything stored about it.
+12. **Sample report.** `/sample` shows a full report for a made-up candidate, with no account needed.
 
 The score is guidance for preparation, not a validated hiring metric.
 
@@ -65,7 +67,7 @@ The repository is an npm workspaces monorepo:
 - Sessions: HS256 JWT with the algorithm pinned on verification and a per-user `tokenVersion`. A password reset bumps the version, which invalidates every earlier token immediately.
 - Login timing: an unknown email still runs a full bcrypt comparison, so response time does not reveal which emails are registered.
 - Password reset: random 32 byte token, only its SHA-256 hash is stored, 15 minute expiry, single use, identical response whether or not the email exists.
-- SSRF: user-supplied portfolio URLs are restricted to http and https, resolved, and rejected if any address is private, loopback, link-local (including cloud metadata), or reserved. The check repeats on every redirect and on every request made by the headless browser.
+- SSRF: user-supplied portfolio URLs are restricted to http and https, resolved, and rejected if any address is private, loopback, link-local (including cloud metadata), or reserved. The connection then goes to the exact address that was checked, so a hostname cannot change its answer in between (DNS rebinding). The check repeats on every redirect, and pages are cut off at 2 MB. The headless browser can only reach the network through an in-process proxy that applies the same rules to every request, including WebSockets.
 - Rate limiting: separate limits for auth, assessment creation, resume parsing, and interviews. Signed-in limits apply per user, the rest per client IP, trusting exactly one proxy hop.
 - Transport and headers: strict CORS allow-list, Helmet on the API, CSP, HSTS, and frame protection on the frontend.
 - Input: Zod bounds on every assessment field, 1 MB JSON body cap, 5 MB upload cap, uploads parsed in memory and never written to disk.
@@ -85,7 +87,7 @@ Backend tests run against `mongodb-memory-server` and mock only the network edge
 
 ## Running locally
 
-Prerequisites: Node 20 or newer, a MongoDB connection string, and a Groq API key.
+Prerequisites: Node 22.12 or newer, a MongoDB connection string, and a Groq API key.
 
 ```bash
 git clone https://github.com/anshul23102/ai-careerforge.git
@@ -135,12 +137,11 @@ These are deliberate trade-offs or open items, listed so they are not surprises.
 - **No email verification.** Anyone can register with any address.
 - **Token storage.** The JWT is kept in `localStorage`, which is readable by any script on the page. The mitigations are a strict CSP, no `dangerouslySetInnerHTML`, and React's default escaping. Moving to httpOnly cookies would be stronger but needs cross-site cookie and CSRF handling.
 - **Score validity.** Scores come from an LLM. Repeat runs usually differ by a few points, and the backup model can score a little higher. They are not calibrated against real interview outcomes.
-- **AI quota.** The free Groq plan allows a limited number of requests per day, and a full assessment with an interview uses three. When it runs out, the app asks people to try again later.
-- **Written answers.** The interview grades typed text, so it cannot judge spoken delivery.
+- **AI quota.** The free Groq plan allows a limited number of requests per day, and a full assessment with an interview uses three. Each retried answer and the resume rewrites use one more. When it runs out, the app asks people to try again later.
+- **Spoken answers.** Speech to text depends on the browser (Chrome, Edge, and Safari support it) and may use the browser maker's online service. Only the words are graded. Tone and body language are not.
 - **Prompt injection.** Fencing and instructions reduce it but cannot eliminate it. Output validation bounds the damage to a wrong score for the person who submitted the text.
 - **Scanned resumes.** No OCR, so image-only PDFs are rejected.
-- **DNS rebinding.** The SSRF guard resolves a hostname and then the HTTP client resolves it again. Pinning the validated address to the connection would close that gap.
-- **Headless browser sandbox.** Chromium runs with its internal sandbox disabled because the container is unprivileged. The URL allow-list and the container boundary are the compensating controls.
+- **Headless browser sandbox.** Chromium runs with its internal sandbox disabled because the container is unprivileged. The filtering proxy and the container boundary are the compensating controls.
 
 ## License
 

@@ -4,14 +4,14 @@ import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { ArrowLeft, ArrowRight, Check, Loader2, RotateCcw } from 'lucide-react'
-import type { InterviewFeedback, InterviewRound } from '@ai-careerforge/shared'
+import type { InterviewRound } from '@ai-careerforge/shared'
+import AnswerBox from '../../../../components/AnswerBox'
+import FeedbackItem, { KIND_LABELS } from '../../../../components/FeedbackItem'
 import Dots from '../../../../components/Dots'
 import InteractiveMesh from '../../../../components/InteractiveMesh'
 import { useAuth } from '../../../../contexts/AuthContext'
-import { BackendError, getAssessment, startInterview, submitInterview } from '../../../../lib/backend'
+import { BackendError, getAssessment, retryAnswer, startInterview, submitInterview } from '../../../../lib/backend'
 
-const MAX_ANSWER = 2000
-const KIND_LABELS = { project: 'Your project', technical: 'Technical', gap: 'Closing a gap', behavioral: 'Behavioral' }
 
 const messageOf = (err: unknown) =>
   err instanceof BackendError ? err.message : 'We could not reach the server. Please try again.'
@@ -115,7 +115,18 @@ export default function InterviewPage() {
         )}
 
         {state === 'ready' && round?.status === 'completed' && (
-          <Feedback round={round} score={score} resultsHref={`/results/${id}`} onAgain={start} />
+          <Feedback
+            key={round.id}
+            round={round}
+            score={score}
+            resultsHref={`/results/${id}`}
+            onAgain={start}
+            onRetry={async (questionId, answer) => {
+              if (!token) return
+              const { retry } = await retryAnswer(token, id, { roundId: round.id, questionId, answer })
+              setRound((r) => (r ? { ...r, retries: { ...r.retries, [questionId]: retry } } : r))
+            }}
+          />
         )}
       </div>
     </main>
@@ -128,7 +139,7 @@ function Intro({ onStart }: { onStart: () => void }) {
       <h1 className="text-3xl md:text-4xl font-bold text-white mb-4">Practice interview</h1>
       <p className="text-white/70 leading-relaxed mb-8">
         Five questions written for you: two on your own projects, one technical, one on a gap we found, and one behavioral.
-        Answer the way you would speak. It takes about 15 minutes.
+        Say your answers out loud or type them. It takes about 15 minutes.
       </p>
       <ul className="glass rounded-2xl p-6 space-y-3 text-white/70 text-sm leading-relaxed mb-8">
         <li><strong className="text-white">What is graded:</strong> whether you are right, how clear you are, and how specific you are.</li>
@@ -155,7 +166,6 @@ function Questions({ round, onSubmit }: {
   const answer = answers[question.id] ?? ''
   const isLast = index === round.questions.length - 1
   const skipped = round.questions.filter((q) => !answers[q.id]?.trim()).length
-  const words = answer.trim() ? answer.trim().split(/\s+/).length : 0
 
   function update(value: string) {
     const next = { ...answers, [question.id]: value }
@@ -202,23 +212,7 @@ function Questions({ round, onSubmit }: {
         <label htmlFor="answer">{question.question}</label>
       </h1>
 
-      <textarea
-        id="answer"
-        key={question.id}
-        autoFocus
-        className="input-field resize-y"
-        rows={10}
-        maxLength={MAX_ANSWER}
-        placeholder="Say what you did, why, and what happened."
-        value={answer}
-        onChange={(e) => update(e.target.value)}
-        disabled={isGrading}
-        style={{ lineHeight: 1.65 }}
-      />
-      <p className="mt-2 text-xs text-white/50 flex justify-between gap-4">
-        <span>{words} words. A good spoken answer is roughly 80 to 200.</span>
-        {answer.length > MAX_ANSWER - 200 && <span>{MAX_ANSWER - answer.length} characters left</span>}
-      </p>
+      <AnswerBox key={question.id} id="answer" value={answer} onChange={update} disabled={isGrading} />
 
       {error && <p role="alert" className="mt-4 text-red-300 text-sm">{error}</p>}
 
@@ -241,11 +235,12 @@ function Questions({ round, onSubmit }: {
   )
 }
 
-function Feedback({ round, score, resultsHref, onAgain }: {
+function Feedback({ round, score, resultsHref, onAgain, onRetry }: {
   round: InterviewRound
   score: { before: number; after: number } | null
   resultsHref: string
   onAgain: () => void
+  onRetry: (questionId: string, answer: string) => Promise<void>
 }) {
   const change = score ? score.after - score.before : 0
   return (
@@ -267,37 +262,18 @@ function Feedback({ round, score, resultsHref, onAgain }: {
       )}
 
       <ol className="space-y-5">
-        {round.questions.map((q, i) => {
-          const feedback = round.feedback?.find((f) => f.questionId === q.id)
-          const answer = round.answers?.find((a) => a.questionId === q.id)?.answer
-          return (
-            <li key={q.id} className="glass rounded-2xl p-6">
-              <p className="text-sm font-medium text-[#a5b4fc] mb-2">{KIND_LABELS[q.kind]}: {q.topic}</p>
-              <h2 className="text-lg font-semibold text-white mb-4" style={{ lineHeight: 1.4 }}>{i + 1}. {q.question}</h2>
-              {feedback && <Marks feedback={feedback} />}
-              {feedback && (
-                <div className="space-y-4 text-sm leading-relaxed text-white/75 mt-5">
-                  {answer && feedback.went_well && <Note title="What worked">{feedback.went_well}</Note>}
-                  <Note title="What to improve">{feedback.to_improve}</Note>
-                  {feedback.stronger_answer && <Note title="Your answer, made stronger">{feedback.stronger_answer}</Note>}
-                  {q.covers && (
-                    <div>
-                      <h3 className="font-semibold text-white/95 mb-1">A strong answer covers</h3>
-                      <ul className="list-disc pl-5 space-y-1">{q.covers.map((point) => <li key={point}>{point}</li>)}</ul>
-                    </div>
-                  )}
-                  <Note title="Why they ask this">{q.why}</Note>
-                  {answer && (
-                    <details>
-                      <summary className="cursor-pointer text-white/60 hover:text-white">Your answer</summary>
-                      <p className="mt-2 whitespace-pre-wrap text-white/60">{answer}</p>
-                    </details>
-                  )}
-                </div>
-              )}
-            </li>
-          )
-        })}
+        {round.questions.map((q, i) => (
+          <li key={q.id}>
+            <FeedbackItem
+              question={q}
+              number={i + 1}
+              answer={round.answers?.find((a) => a.questionId === q.id)?.answer}
+              feedback={round.feedback?.find((f) => f.questionId === q.id)}
+              retry={round.retries?.[q.id]}
+              onRetry={(answer) => onRetry(q.id, answer)}
+            />
+          </li>
+        ))}
       </ol>
 
       <div className="flex flex-col sm:flex-row gap-4 mt-10">
@@ -319,28 +295,6 @@ function Stat({ label, value, color }: { label: string; value: number; color: st
     <div className="glass rounded-2xl p-5">
       <div className="text-3xl font-bold tabular-nums" style={{ color }}>{value}</div>
       <div className="text-white/60 text-sm mt-2">{label}</div>
-    </div>
-  )
-}
-
-function Marks({ feedback }: { feedback: InterviewFeedback }) {
-  return (
-    <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-      {([['Substance', feedback.substance], ['Clarity', feedback.clarity], ['Specificity', feedback.specificity]] as const).map(([label, mark]) => (
-        <div key={label} className="flex gap-1.5">
-          <dt className="text-white/60">{label}</dt>
-          <dd className="font-bold tabular-nums" style={{ color: mark >= 7 ? '#34d399' : mark >= 4 ? '#fbbf24' : '#f87171' }}>{mark}/10</dd>
-        </div>
-      ))}
-    </dl>
-  )
-}
-
-function Note({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <h3 className="font-semibold text-white/95 mb-1">{title}</h3>
-      <p>{children}</p>
     </div>
   )
 }

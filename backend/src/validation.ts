@@ -41,6 +41,12 @@ export const interviewAnswersSchema = z.object({
     .max(QUESTION_COUNT),
 })
 
+export const interviewRetrySchema = z.object({
+  roundId: z.string().min(1).max(64),
+  questionId: z.string().regex(/^q\d$/),
+  answer: z.string().trim().min(1).max(MAX_ANSWER_LENGTH),
+})
+
 export const completedTasksSchema = z.object({
   // "phase-task" positions within the action plan
   completedTasks: z.array(z.string().regex(/^\d{1,2}-\d{1,2}$/)).max(60),

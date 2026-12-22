@@ -1,10 +1,11 @@
-import type { AssessmentData, AnalysisResult, InterviewRound } from '@ai-careerforge/shared'
+import type { AssessmentData, AnalysisResult, InterviewFeedback, InterviewRound, ResumeFix } from '@ai-careerforge/shared'
 
 export const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'https://ai-careerforge-backend-mfcs.onrender.com'
 
 export class BackendError extends Error {
   constructor(message: string, readonly status?: number) {
     super(message)
+    this.name = 'BackendError'
   }
 }
 
@@ -137,6 +138,7 @@ export interface AssessmentDetail extends AssessmentSubmission {
   interview: InterviewRound | null
   interviewHistory: Array<{ completedAt: string; technical: number; communication: number }>
   completedTasks: string[]
+  resumeFixes: ResumeFix[]
   isPublic: boolean
   createdAt: string
 }
@@ -221,4 +223,25 @@ export async function submitInterview(
     body: JSON.stringify({ roundId, answers }),
   })
   return parseJsonOrThrow(res) as Promise<{ interview: InterviewRound; result: AnalysisResult }>
+}
+
+export async function retryAnswer(
+  token: string,
+  id: string,
+  body: { roundId: string; questionId: string; answer: string }
+): Promise<{ retry: { answer: string; feedback: InterviewFeedback } }> {
+  const res = await fetch(`${BACKEND_URL}/assessments/${id}/interview/retry`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  })
+  return parseJsonOrThrow(res) as Promise<{ retry: { answer: string; feedback: InterviewFeedback } }>
+}
+
+export async function requestResumeFixes(token: string, id: string): Promise<{ resumeFixes: ResumeFix[] }> {
+  const res = await fetch(`${BACKEND_URL}/assessments/${id}/resume-fixes`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  return parseJsonOrThrow(res) as Promise<{ resumeFixes: ResumeFix[] }>
 }

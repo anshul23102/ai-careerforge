@@ -41,6 +41,7 @@ const assessmentSchema = new Schema({
     type: [{ _id: false, completedAt: String, technical: Number, communication: Number }],
     default: [],
   },
+  resumeFixes: { type: [{ _id: false, original: String, problem: String, rewrite: String }], default: [] },
   completedTasks: { type: [String], default: [] },
   isPublic: { type: Boolean, default: false },
   createdAt: { type: Date, default: Date.now },

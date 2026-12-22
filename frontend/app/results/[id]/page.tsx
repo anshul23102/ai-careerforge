@@ -7,7 +7,7 @@ import ResultsDashboard from '../../../components/ResultsDashboard'
 import Dots from '../../../components/Dots'
 import InteractiveMesh from '../../../components/InteractiveMesh'
 import { useAuth } from '../../../contexts/AuthContext'
-import { getAssessment, saveCompletedTasks, shareAssessment, unshareAssessment, BackendError, type AssessmentDetail } from '../../../lib/backend'
+import { getAssessment, requestResumeFixes, saveCompletedTasks, shareAssessment, unshareAssessment, BackendError, type AssessmentDetail } from '../../../lib/backend'
 
 export default function ResultsPage() {
   const params = useParams<{ id: string }>()
@@ -110,6 +110,13 @@ export default function ResultsPage() {
           interview: assessment.interview?.status ?? 'none',
           completedTasks: assessment.completedTasks,
           onTasksChange: handleTasksChange,
+          resumeFixes: assessment.resumeFixes ?? [],
+          onRequestFixes: async () => {
+            if (!token) return []
+            const { resumeFixes } = await requestResumeFixes(token, params.id)
+            setAssessment((current) => (current ? { ...current, resumeFixes } : current))
+            return resumeFixes
+          },
         }}
       />
     </>

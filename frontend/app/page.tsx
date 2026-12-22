@@ -1,8 +1,10 @@
 import Link from "next/link";
-import { Brain, Target, FileText, MessageSquare, Briefcase, ArrowRight, Zap, CheckCircle, ClipboardList, Mic, Quote, Star } from "lucide-react";
+import { Brain, Target, FileText, MessageSquare, Briefcase, ArrowRight, CheckCircle, ClipboardList, Mic, Quote, Star } from "lucide-react";
 import InteractiveMesh from "../components/InteractiveMesh";
 import StarField from "../components/StarField";
 import NavAuthButtons from "../components/NavAuthButtons";
+import { RequirementList } from "../components/ResultsDashboard";
+import { sampleInterview, sampleResult } from "../lib/sample";
 
 
 const dimensions = [
@@ -61,7 +63,8 @@ export default function Home() {
           </div>
 
           {/* Nav links */}
-          <div className="hidden md:flex items-center gap-7 text-sm font-medium text-white/50">
+          <div className="hidden md:flex items-center gap-7 text-sm font-medium text-white/65">
+            <Link href="/sample" className="hover:text-white transition-colors duration-200">Sample report</Link>
             <a href="#dimensions" className="hover:text-white transition-colors duration-200">Features</a>
             <a href="#how-it-works" className="hover:text-white transition-colors duration-200">How It Works</a>
           </div>
@@ -87,7 +90,7 @@ export default function Home() {
             </span>
           </div>
 
-          {/* Main headline — Apple-style huge tight type */}
+          {/* Main headline : Apple-style huge tight type */}
           <h1 className="slide-up-delay-1 display-xl text-white mb-6">
             Know if you&apos;re
             <br />
@@ -95,7 +98,7 @@ export default function Home() {
           </h1>
 
           {/* Subhead */}
-          <p className="slide-up-delay-2 text-white/50 text-xl md:text-2xl font-normal max-w-2xl mx-auto leading-relaxed mb-12" style={{ letterSpacing: "-0.01em" }}>
+          <p className="slide-up-delay-2 text-white/70 text-xl md:text-2xl font-normal max-w-2xl mx-auto leading-relaxed mb-12" style={{ letterSpacing: "-0.01em" }}>
             We check your resume and projects against the job you want,
             then interview you on the gaps.
           </p>
@@ -106,10 +109,10 @@ export default function Home() {
               Start Your Assessment
               <ArrowRight size={18} />
             </Link>
-            <a href="#how-it-works" className="btn-ghost flex items-center gap-2 text-base">
-              <Zap size={16} className="text-yellow-400" />
-              See how it works
-            </a>
+            <Link href="/sample" className="btn-ghost flex items-center gap-2 text-base">
+              <FileText size={16} className="text-[#a5b4fc]" />
+              See a sample report
+            </Link>
           </div>
 
           {/* Stat pills */}
@@ -120,34 +123,59 @@ export default function Home() {
               { icon: Mic, value: "5 questions", label: "about your work" },
               { icon: Star, value: "Free", label: "to use" },
             ].map((s) => (
-              <div key={s.label} className="glass px-4 py-2.5 rounded-2xl flex items-center gap-2.5 border border-white/06">
+              <div key={s.label} className="glass px-4 py-2.5 rounded-2xl flex items-center gap-2.5 border border-white/6">
                 <s.icon size={15} className="text-purple-400 flex-shrink-0" />
                 <span className="text-white font-semibold">{s.value}</span>
-                <span className="text-white/35">{s.label}</span>
+                <span className="text-white/60">{s.label}</span>
               </div>
             ))}
           </div>
         </div>
       </section>
 
+      {/* ── A LOOK INSIDE ── */}
+      <section className="relative z-[2] py-28 px-6">
+        <div className="max-w-7xl mx-auto">
+          <div className="max-w-2xl mb-12">
+            <h2 className="display-lg text-white mb-5">It asks what an interviewer would.</h2>
+            <p className="text-white/65 text-lg leading-relaxed">
+              This is part of a report for Riya, a made-up graduate applying for a backend job.
+              Every quote is checked against her own words before it is shown.
+            </p>
+          </div>
+          <div className="grid lg:grid-cols-2 gap-6 items-start">
+            <RequirementList requirements={sampleResult.job_match!.requirements.filter((_, i) => [0, 1, 3, 4].includes(i))} />
+            <div className="glass rounded-2xl p-6">
+              <p className="text-sm font-medium text-[#a5b4fc] mb-2">Practice interview, question 1</p>
+              <h3 className="text-xl font-semibold text-white mb-4" style={{ lineHeight: 1.35 }}>{sampleInterview.question.question}</h3>
+              <p className="text-white/70 leading-relaxed mb-5"><q>{sampleInterview.answer}</q></p>
+              <p className="text-white/90 leading-relaxed">
+                <strong className="text-[#fbbf24]">What to improve: </strong>
+                {sampleInterview.feedback.to_improve}
+              </p>
+            </div>
+          </div>
+          <Link href="/sample" className="btn-ghost inline-flex items-center gap-2 mt-10">
+            Read the full sample
+            <ArrowRight size={16} />
+          </Link>
+        </div>
+      </section>
+
       {/* ── DIMENSIONS ── */}
-      <section id="dimensions" className="relative z-[2] py-36 px-6">
+      <section id="dimensions" className="relative z-[2] py-28 px-6">
         <div className="orb orb-purple" style={{ width: 500, height: 500, top: "20%", right: "-15%", opacity: 0.08 }} />
 
         <div className="max-w-7xl mx-auto">
-          {/* Section label */}
-          <div className="mb-5">
-            <span className="text-white/30 text-sm font-semibold uppercase tracking-widest">What we analyze</span>
-          </div>
 
-          {/* Big section headline — Apple style */}
+          {/* Big section headline : Apple style */}
           <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-6 mb-16">
             <h2 className="display-lg text-white max-w-xl">
               Four dimensions.
               <br />
               <span className="gradient-text-blue">Complete picture.</span>
             </h2>
-            <p className="text-white/45 text-lg max-w-sm leading-relaxed md:text-right" style={{ letterSpacing: "-0.01em" }}>
+            <p className="text-white/65 text-lg max-w-sm leading-relaxed md:text-right" style={{ letterSpacing: "-0.01em" }}>
               Each one has to be shown or tested. Anything we could not check is left out, and we tell you.
             </p>
           </div>
@@ -189,7 +217,7 @@ export default function Home() {
                   >
                     {d.title}
                   </h3>
-                  <p className="text-white/50 leading-relaxed text-[0.95rem]">{d.description}</p>
+                  <p className="text-white/65 leading-relaxed text-[0.95rem]">{d.description}</p>
                 </div>
               </div>
             ))}
@@ -197,22 +225,18 @@ export default function Home() {
         </div>
       </section>
 
-      {/* ── HOW IT WORKS — Apple editorial style ── */}
-      <section id="how-it-works" className="relative z-[2] py-36 px-6 overflow-hidden">
+      {/* ── HOW IT WORKS : Apple editorial style ── */}
+      <section id="how-it-works" className="relative z-[2] py-28 px-6 overflow-hidden">
         <div className="orb orb-blue" style={{ width: 450, height: 450, top: "30%", left: "-12%", opacity: 0.07 }} />
 
         <div className="max-w-7xl mx-auto">
-          <div className="mb-5">
-            <span className="text-white/30 text-sm font-semibold uppercase tracking-widest">The process</span>
-          </div>
-
           <h2 className="display-lg text-white mb-20 max-w-xl">
             Three steps.
             <br />
             <span className="gradient-text">One honest answer.</span>
           </h2>
 
-          {/* Steps — full-width editorial cards */}
+          {/* Steps : full-width editorial cards */}
           <div className="space-y-5">
             {[
               {
@@ -234,7 +258,7 @@ export default function Home() {
               {
                 number: "03",
                 title: "Prove it in an interview",
-                body: "Five questions on your own projects and gaps, each answer graded with feedback. Your score updates, and your plan tells you what to fix next.",
+                body: "Speak or type your answers to five questions on your own projects and gaps. Each one is graded, and you can try the weak ones again.",
                 time: "15 min",
                 color: "#34d399",
                 rgb: "52,211,153",
@@ -245,13 +269,6 @@ export default function Home() {
                 className="group glass-strong rounded-3xl p-8 md:p-10 flex flex-col md:flex-row md:items-center gap-8 overflow-hidden relative"
                 style={{ border: `1px solid rgba(${step.rgb}, 0.12)` }}
               >
-                {/* Step number — big ghost text */}
-                <div
-                  className="absolute right-8 top-1/2 -translate-y-1/2 text-9xl font-black opacity-[0.04] select-none hidden md:block"
-                  style={{ color: step.color, letterSpacing: "-0.05em" }}
-                >
-                  {step.number}
-                </div>
 
                 <div className="relative z-10 flex items-start md:items-center gap-6 flex-1">
                   {/* Number badge */}
@@ -266,7 +283,7 @@ export default function Home() {
                     <h3 className="text-xl md:text-2xl font-bold text-white mb-2" style={{ letterSpacing: "-0.025em" }}>
                       {step.title}
                     </h3>
-                    <p className="text-white/45 leading-relaxed max-w-lg">{step.body}</p>
+                    <p className="text-white/65 leading-relaxed max-w-lg">{step.body}</p>
                   </div>
                 </div>
 
@@ -284,21 +301,19 @@ export default function Home() {
         </div>
       </section>
 
-      {/* ── FINAL CTA — Apple-style centered big pitch ── */}
-      <section className="relative z-[2] py-40 px-6 overflow-hidden">
+      {/* ── FINAL CTA : Apple-style centered big pitch ── */}
+      <section className="relative z-[2] py-32 px-6 overflow-hidden">
         <div className="orb orb-purple" style={{ width: 600, height: 600, top: "50%", left: "50%", transform: "translate(-50%,-50%)", opacity: 0.12 }} />
         <div className="orb orb-pink" style={{ width: 300, height: 300, top: "10%", right: "15%", opacity: 0.07 }} />
 
         <div className="relative z-10 max-w-4xl mx-auto text-center">
-          <p className="text-white/30 text-sm font-semibold uppercase tracking-widest mb-6">Your next move</p>
-
           <h2 className="display-xl text-white mb-8">
             Ready to find out
             <br />
             <span className="gradient-text glow-text-purple">where you stand?</span>
           </h2>
 
-          <p className="text-white/45 text-xl max-w-lg mx-auto leading-relaxed mb-12" style={{ letterSpacing: "-0.01em" }}>
+          <p className="text-white/65 text-xl max-w-lg mx-auto leading-relaxed mb-12" style={{ letterSpacing: "-0.01em" }}>
             Find out which gaps to close before your next interview, and get a plan for closing them.
           </p>
 
@@ -307,7 +322,7 @@ export default function Home() {
             <ArrowRight size={20} />
           </Link>
 
-          <div className="mt-10 flex flex-wrap justify-center gap-6 text-sm text-white/30">
+          <div className="mt-10 flex flex-wrap justify-center gap-6 text-sm text-white/60">
             {["Free account", "Share links never show your resume", "Delete your data any time"].map((t) => (
               <span key={t} className="flex items-center gap-2">
                 <CheckCircle size={14} className="text-green-400" />
@@ -319,16 +334,16 @@ export default function Home() {
       </section>
 
       {/* ── FOOTER ── */}
-      <footer className="relative z-[2] border-t border-white/05 py-8 px-6">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4 text-white/25 text-sm">
+      <footer className="relative z-[2] border-t border-white/5 py-8 px-6">
+        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4 text-white/60 text-sm">
           <div className="flex items-center gap-2.5">
             <div className="w-5 h-5 rounded-md flex items-center justify-center" style={{ background: "linear-gradient(135deg,#a5b4fc,#6eb4ff)" }}>
               <Target size={10} className="text-white" />
             </div>
-            <span className="font-medium text-white/40">AI CareerForge</span>
+            <span className="font-medium text-white/65">AI CareerForge</span>
           </div>
           <p>Powered by Groq AI &middot; &copy; 2026</p>
-          <p className="text-white/15">Built for ambitious engineers.</p>
+          <p className="text-white/60">Built for ambitious engineers.</p>
         </div>
       </footer>
 

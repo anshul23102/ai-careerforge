@@ -9,7 +9,8 @@ import { AiBusyError, createGroqClient } from '../services/groq'
 import { analyzeProfile, toPublicResult } from '../services/analysis'
 import { applyInterview } from '../services/scoring'
 import { createRound, generateQuestions, gradeRound, scoreRound, toClientRound, type StoredRound } from '../services/interview'
-import { assessmentInputSchema, completedTasksSchema, describeFieldErrors, interviewAnswersSchema } from '../validation'
+import { suggestResumeFixes } from '../services/resumeFixes'
+import { assessmentInputSchema, completedTasksSchema, describeFieldErrors, interviewAnswersSchema, interviewRetrySchema } from '../validation'
 import { assessmentLimiter, interviewLimiter } from '../rateLimiters'
 
 export const assessmentsRouter = Router()
@@ -122,6 +123,7 @@ assessmentsRouter.get('/assessments/:id', requireAuth, async (req: Request, res:
     result: assessment.result,
     interview: assessment.interview ? toClientRound(assessment.interview as StoredRound) : null,
     interviewHistory: assessment.interviewHistory ?? [],
+    resumeFixes: assessment.resumeFixes ?? [],
     completedTasks: assessment.completedTasks ?? [],
     isPublic: assessment.isPublic,
     createdAt: assessment.createdAt,
@@ -310,5 +312,57 @@ assessmentsRouter.post('/assessments/:id/interview/answers', requireAuth, interv
     res.status(200).json({ interview: toClientRound(completed), result })
   } catch (error: unknown) {
     sendAiError(res, error, 'Could not grade your interview. Your answers are safe, please try again.')
+  }
+})
+
+// A second try at one question after reading the feedback. Kept separate from
+// the score, which should reflect the first, unprompted answer.
+assessmentsRouter.post('/assessments/:id/interview/retry', requireAuth, interviewLimiter, async (req: Request, res: Response) => {
+  try {
+    const parsed = interviewRetrySchema.safeParse(req.body)
+    if (!parsed.success) {
+      res.status(400).json({ error: describeFieldErrors(parsed.error) })
+      return
+    }
+    const { roundId, questionId, answer } = parsed.data
+    const assessment = await AssessmentModel.findOne({ _id: req.params.id, userId: res.locals.userId }).lean()
+    const round = assessment?.interview as StoredRound | undefined
+    const question = round?.id === roundId && round.status === 'completed'
+      ? round.questions.find((q) => q.id === questionId)
+      : undefined
+    if (!assessment || !question) {
+      res.status(404).json({ error: 'This question is no longer available. Please reload the page.' })
+      return
+    }
+
+    const [feedback] = await gradeRound(createGroqClient(), assessment, [question], new Map([[questionId, answer]]))
+    const retry = { answer, feedback }
+    await AssessmentModel.updateOne(
+      { _id: assessment._id, 'interview.id': roundId },
+      { $set: { [`interview.retries.${questionId}`]: retry } }
+    )
+    res.status(200).json({ retry })
+  } catch (error: unknown) {
+    sendAiError(res, error, 'Could not grade this answer. Please try again.')
+  }
+})
+
+// Rewrites of the weakest resume lines. Made once and kept.
+assessmentsRouter.post('/assessments/:id/resume-fixes', requireAuth, interviewLimiter, async (req: Request, res: Response) => {
+  try {
+    const assessment = await AssessmentModel.findOne({ _id: req.params.id, userId: res.locals.userId }).lean()
+    if (!assessment) {
+      res.status(404).json({ error: 'Assessment not found.' })
+      return
+    }
+    if (assessment.resumeFixes?.length) {
+      res.status(200).json({ resumeFixes: assessment.resumeFixes })
+      return
+    }
+    const resumeFixes = await suggestResumeFixes(createGroqClient(), { ...assessment, jobDescription: assessment.jobDescription ?? '' })
+    await AssessmentModel.updateOne({ _id: assessment._id }, { resumeFixes })
+    res.status(200).json({ resumeFixes })
+  } catch (error: unknown) {
+    sendAiError(res, error, 'Could not review your resume lines. Please try again.')
   }
 })

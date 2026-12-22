@@ -53,7 +53,7 @@ export default function StarField() {
   return (
     <div
       ref={ref}
-      style={{ position: 'fixed', inset: '-20px', zIndex: 1, pointerEvents: 'none', willChange: 'transform' }}
+      style={{ position: 'fixed', inset: '-20px', zIndex: 0, pointerEvents: 'none', willChange: 'transform' }}
     >
       {STARS.map((s, i) => (
         <div

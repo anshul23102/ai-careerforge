@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { fetchPortfolioData } from './portfolio'
+import * as urlSafety from './urlSafety'
 
 afterEach(() => {
   vi.restoreAllMocks()
 })
 
 function mockFetch(html: string, ok = true, status = 200) {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok, status, text: async () => html }))
+  return vi.spyOn(urlSafety, 'fetchSafely').mockResolvedValue({ ok, status, text: async () => html } as Response)
 }
 
 describe('fetchPortfolioData', () => {
@@ -49,7 +50,7 @@ describe('fetchPortfolioData', () => {
   })
 
   it('returns null on fetch failure', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('timeout')))
+    vi.spyOn(urlSafety, 'fetchSafely').mockRejectedValue(new Error('timeout'))
 
     const result = await fetchPortfolioData('https://example.com')
 
@@ -57,8 +58,8 @@ describe('fetchPortfolioData', () => {
   })
 
   it('accepts an address typed without https://', async () => {
-    mockFetch(`<p>${'Real words here. '.repeat(20)}</p>`)
+    const fetched = mockFetch(`<p>${'Real words here. '.repeat(20)}</p>`)
     expect(await fetchPortfolioData('example.com', vi.fn())).toContain('Real words here.')
-    expect(String(vi.mocked(fetch).mock.calls[0][0])).toMatch(/^https:\/\/example\.com/)
+    expect(String(fetched.mock.calls[0][0])).toMatch(/^https:\/\/example\.com/)
   })
 })

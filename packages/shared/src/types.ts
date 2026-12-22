@@ -127,4 +127,13 @@ export interface InterviewRound {
   feedback?: InterviewFeedback[]
   scores?: { technical: number; communication: number }
   completedAt?: string
+  // Latest second attempt per question. Practice only: never changes the score.
+  retries?: Record<string, { answer: string; feedback: InterviewFeedback }>
+}
+
+// A weak line from the resume and a stronger way to write it.
+export interface ResumeFix {
+  original: string
+  problem: string
+  rewrite: string
 }

@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import dns from 'node:dns/promises'
-import { assertSafeUrl, fetchSafely, UnsafeUrlError } from './urlSafety'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { assertSafeUrl, fetchSafely, pinnedGet, UnsafeUrlError } from './urlSafety'
 
 vi.mock('node:dns/promises', () => ({
   default: { lookup: vi.fn() },
@@ -10,7 +12,6 @@ const mockedLookup = vi.mocked(dns.lookup)
 
 beforeEach(() => {
   vi.resetAllMocks()
-  vi.stubGlobal('fetch', vi.fn())
 })
 
 describe('assertSafeUrl', () => {
@@ -53,34 +54,69 @@ describe('assertSafeUrl', () => {
   })
 })
 
+describe('special address ranges', () => {
+  it.each(['http://100.64.0.1/', 'http://0.0.0.0/', 'http://[::1]/', 'http://[::ffff:127.0.0.1]/', 'http://2130706433/', 'http://0x7f.1/'])('rejects %s', async (url) => {
+    mockedLookup.mockImplementation(async (host: unknown) => [{ address: String(host), family: 4 }] as never)
+    await expect(assertSafeUrl(url)).rejects.toThrow(UnsafeUrlError)
+  })
+})
+
 describe('fetchSafely', () => {
-  it('validates the target before fetching', async () => {
-    await expect(fetchSafely('http://127.0.0.1/')).rejects.toThrow(UnsafeUrlError)
-    expect(fetch).not.toHaveBeenCalled()
+  const publicHost = () => mockedLookup.mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never)
+
+  it('validates the target before connecting', async () => {
+    const get = vi.fn()
+    await expect(fetchSafely('http://127.0.0.1/', {}, 5, get)).rejects.toThrow(UnsafeUrlError)
+    expect(get).not.toHaveBeenCalled()
   })
 
   it('follows a redirect to another public URL', async () => {
-    mockedLookup.mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never)
-    vi.mocked(fetch)
-      .mockResolvedValueOnce(
-        new Response(null, { status: 302, headers: { location: 'https://example.com/final' } })
-      )
+    publicHost()
+    const get = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: 'https://example.com/final' } }))
       .mockResolvedValueOnce(new Response('ok', { status: 200 }))
-
-    const res = await fetchSafely('https://example.com/start')
-    expect(res.status).toBe(200)
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect((await fetchSafely('https://example.com/start', {}, 5, get)).status).toBe(200)
+    expect(get).toHaveBeenCalledTimes(2)
   })
 
   it('blocks a redirect into a private address', async () => {
-    mockedLookup.mockImplementation(async (hostname: unknown) => {
-      if (hostname === 'example.com') return [{ address: '93.184.216.34', family: 4 }] as never
-      return [{ address: '169.254.169.254', family: 4 }] as never
-    })
-    vi.mocked(fetch).mockResolvedValueOnce(
-      new Response(null, { status: 302, headers: { location: 'http://internal.local/secret' } })
-    )
+    mockedLookup.mockImplementation(async (hostname: unknown) =>
+      [{ address: hostname === 'example.com' ? '93.184.216.34' : '169.254.169.254', family: 4 }] as never)
+    const get = vi.fn().mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: 'http://internal.local/secret' } }))
+    await expect(fetchSafely('https://example.com/start', {}, 5, get)).rejects.toThrow(UnsafeUrlError)
+  })
+})
 
-    await expect(fetchSafely('https://example.com/start')).rejects.toThrow(UnsafeUrlError)
+describe('pinnedGet', () => {
+  it('checks the address again at connect time, so a rebound name is refused', async () => {
+    mockedLookup
+      .mockResolvedValueOnce([{ address: '93.184.216.34', family: 4 }] as never)
+      .mockResolvedValue([{ address: '127.0.0.1', family: 4 }] as never)
+    await expect(fetchSafely('http://rebind.example/')).rejects.toThrow('non-public')
+  })
+
+  it('connects to the checked address and stops an endless page', async () => {
+    const realGet = http.get
+    const server = http.createServer((req, res) => {
+      if (req.url === '/small') return void res.end(`hello ${req.headers.host}`)
+      const pump = () => { while (!res.destroyed && res.write(Buffer.alloc(65536))); if (!res.destroyed) res.once('drain', pump) }
+      pump()
+    })
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    const port = (server.address() as AddressInfo).port
+    mockedLookup.mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never)
+    const pinned: string[] = []
+    // Send the connection to a local server, recording where it would have gone
+    vi.spyOn(http, 'get').mockImplementation(((url: URL, options: http.RequestOptions, cb: never) => {
+      options.lookup!('site.example', { all: false } as never, (_e, address) => pinned.push(String(address)))
+      return realGet(url, { ...options, lookup: undefined, hostname: '127.0.0.1', port }, cb)
+    }) as never)
+
+    expect(await (await pinnedGet(new URL('http://site.example/small'))).text()).toContain('hello')
+    expect(pinned).toEqual(['93.184.216.34'])
+    await expect(pinnedGet(new URL('http://site.example/endless'))).rejects.toThrow('too large')
+    vi.restoreAllMocks()
+    server.closeAllConnections()
+    server.close()
   })
 })

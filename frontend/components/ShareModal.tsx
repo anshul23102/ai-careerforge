@@ -224,7 +224,7 @@ export default function ShareModal({ result, candidateName, resolveShareUrl, onC
           <button
             onClick={onClose}
             aria-label="Close"
-            className="p-2 rounded-full hover:bg-white/08 transition-colors text-white/40 hover:text-white"
+            className="p-2 rounded-full hover:bg-white/8 transition-colors text-white/40 hover:text-white"
           >
             <X size={18} />
           </button>

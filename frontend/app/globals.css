@@ -66,7 +66,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 /* ── Scrollbar ── */
-::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: rgba(110,180,255,0.2); border-radius: 99px; }
 ::-webkit-scrollbar-thumb:hover { background: rgba(110,180,255,0.4); }
@@ -88,7 +88,7 @@ h1, h2, h3, h4, h5, h6 {
 
 /* ── Nav glass ── */
 .glass-nav {
-  background: rgba(6, 6, 15, 0.7);
+  background: rgba(6, 6, 15, 0.97);
   backdrop-filter: blur(24px) saturate(180%);
   -webkit-backdrop-filter: blur(24px) saturate(180%);
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
@@ -232,7 +232,8 @@ h1, h2, h3, h4, h5, h6 {
   transition: all 0.2s ease;
   outline: none;
 }
-.input-field::placeholder { color: rgba(255,255,255,0.2); }
+.input-field::placeholder { color: rgba(255,255,255,0.5); }
+.input-field { caret-color: #a5b4fc; }
 .input-field:focus {
   border-color: rgba(110,180,255,0.5);
   background: rgba(110,180,255,0.04);
@@ -383,3 +384,13 @@ select.input-field option { background: #12141f; color: #f4f6ff; }
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ── Browser details in the site's own colours ── */
+::selection { background: rgba(165,180,252,0.35); color: #fff; }
+h1, h2, h3 { text-wrap: balance; }
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* ── Compact buttons ── */
+.btn-small { padding: 0.55rem 1.25rem; font-size: 0.875rem; }
+:is(.btn-primary, .btn-ghost):disabled { opacity: 0.55; cursor: not-allowed; transform: none; }

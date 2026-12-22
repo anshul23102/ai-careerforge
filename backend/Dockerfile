@@ -2,7 +2,7 @@
 # this backend depends on packages/parsers and packages/shared via npm
 # workspaces, both of which need to be built and available at runtime.
 
-FROM node:20-slim AS build
+FROM node:24-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 # The root package.json declares "frontend" as a workspace too — npm ci
@@ -20,7 +20,7 @@ RUN npm run build:packages
 WORKDIR /app/backend
 RUN npm run build
 
-FROM node:20-slim
+FROM node:24-slim
 WORKDIR /app
 ENV NODE_ENV=production
 # System Chromium for puppeteer-core (headless portfolio rendering) — a real

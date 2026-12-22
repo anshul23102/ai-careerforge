@@ -31,6 +31,8 @@ const gradesReply = {
   })),
 }
 
+const fixesReply = { fixes: [{ original: 'RESUME_LINE', problem: 'Vague.', rewrite: 'Built [what] with [tool]' }] }
+
 const { groqCreate } = vi.hoisted(() => ({ groqCreate: vi.fn() }))
 vi.mock('groq-sdk', () => ({
   default: class MockGroq {
@@ -43,7 +45,7 @@ function replyNormally() {
   groqCreate.mockReset()
   groqCreate.mockImplementation(async ({ messages }: { messages: { content: string }[] }) => {
     const system = messages[0].content
-    const reply = system.includes('grading written answers') ? gradesReply : system.includes('preparing a realistic interview') ? questionsReply : analysisReply
+    const reply = system.includes('technical recruiter improving') ? fixesReply : system.includes('grading interview answers') ? gradesReply : system.includes('preparing a realistic interview') ? questionsReply : analysisReply
     return { choices: [{ message: { content: JSON.stringify(reply) } }] }
   })
 }
@@ -437,6 +439,42 @@ describe('practice interview', () => {
     const second = await start(id)
     expect(second.body.interview.id).not.toBe(first.id)
     expect(groqCreate.mock.calls.at(-1)![0].messages[1].content).toContain('- Question 1?')
+  })
+
+  it('grades a second try without changing the score', async () => {
+    const id = await create()
+    const { interview } = (await start(id)).body
+    const retry = (body: object) => request(app).post(`/assessments/${id}/interview/retry`).set(auth()).send({ roundId: interview.id, questionId: 'q2', answer: 'Better.', ...body })
+
+    expect((await retry({})).status).toBe(404) // still open
+    const { result } = (await submit(id, interview.id, [{ questionId: 'q1', answer: 'A real answer.' }])).body
+    const response = await retry({})
+    expect(response.status).toBe(200)
+    expect(response.body.retry).toMatchObject({ answer: 'Better.', feedback: { questionId: 'q2', substance: 10 } })
+
+    const detail = (await request(app).get(`/assessments/${id}`).set(auth())).body
+    expect(detail.interview.retries.q2.answer).toBe('Better.')
+    expect(detail.result).toEqual(result)
+    expect((await retry({ answer: ' ' })).status).toBe(400)
+    expect((await retry({ questionId: 'q2.x' })).status).toBe(400)
+    expect((await retry({ questionId: 'q9' })).status).toBe(404)
+    expect((await retry({ roundId: 'other' })).status).toBe(404)
+  })
+
+  it('rewrites resume lines once, for the owner only', async () => {
+    const id = await create()
+    fixesReply.fixes[0].original = validPayload.resumeText.slice(0, 60)
+    const ask = () => request(app).post(`/assessments/${id}/resume-fixes`).set(auth())
+    const first = await ask()
+    expect(first.body.resumeFixes).toHaveLength(1)
+    const calls = groqCreate.mock.calls.length
+    expect((await ask()).body).toEqual(first.body)
+    expect(groqCreate.mock.calls.length).toBe(calls)
+    expect((await request(app).post(`/assessments/${id}/resume-fixes`)).status).toBe(401)
+
+    await request(app).patch(`/assessments/${id}/share`).set(auth())
+    const shared = await request(app).get(`/assessments/${id}/public`)
+    expect(JSON.stringify(shared.body)).not.toContain('Built [what]')
   })
 
   it('rejects a blank interview without calling the model', async () => {
