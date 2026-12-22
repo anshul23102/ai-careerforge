@@ -31,28 +31,34 @@ describe('fetchPortfolioData', () => {
     expect(result).toContain('Rendered Jane Smith')
   })
 
-  it('reports no readable text when both plain fetch and render fail to produce content', async () => {
+  it('returns null when both plain fetch and render fail to produce content', async () => {
     mockFetch('<html><body><div id="root"></div></body></html>')
     const render = vi.fn().mockResolvedValue(null)
 
     const result = await fetchPortfolioData('https://example.com', render)
 
-    expect(result).toContain('no readable text')
+    expect(result).toBeNull()
   })
 
-  it('returns a status message for a non-ok response', async () => {
+  it('returns null for a non-ok response', async () => {
     mockFetch('', false, 404)
 
     const result = await fetchPortfolioData('https://example.com')
 
-    expect(result).toContain('status 404')
+    expect(result).toBeNull()
   })
 
-  it('returns a graceful message on fetch failure', async () => {
+  it('returns null on fetch failure', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('timeout')))
 
     const result = await fetchPortfolioData('https://example.com')
 
-    expect(result).toContain('could not be fetched')
+    expect(result).toBeNull()
+  })
+
+  it('accepts an address typed without https://', async () => {
+    mockFetch(`<p>${'Real words here. '.repeat(20)}</p>`)
+    expect(await fetchPortfolioData('example.com', vi.fn())).toContain('Real words here.')
+    expect(String(vi.mocked(fetch).mock.calls[0][0])).toMatch(/^https:\/\/example\.com/)
   })
 })

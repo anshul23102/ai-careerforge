@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { login, deleteAssessment, unshareAssessment, deleteAccount, getPublicAssessment, BackendError } from './backend'
+import { login, retryWhileWaking, startInterview, submitInterview, deleteAssessment, unshareAssessment, deleteAccount, getPublicAssessment, BackendError } from './backend'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -78,6 +78,36 @@ describe('delete and unshare calls', () => {
     await getPublicAssessment('abc123')
 
     expect(fetchMock.mock.calls[0][1]).toBeUndefined()
+  })
+
+  it('submitInterview posts the round and answers', async () => {
+    const fetchMock = stubOk({ interview: {}, result: {} })
+    await submitInterview('tok', 'abc', 'round1', [{ questionId: 'q1', answer: 'Hi' }])
+
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toMatch(/\/assessments\/abc\/interview\/answers$/)
+    expect(JSON.parse(init.body)).toEqual({ roundId: 'round1', answers: [{ questionId: 'q1', answer: 'Hi' }] })
+  })
+
+  it('exposes the HTTP status so callers can tell a bad session from an outage', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 503, json: async () => ({ error: 'busy' }) }))
+    await expect(startInterview('tok', 'abc')).rejects.toMatchObject({ status: 503, message: 'busy' })
+  })
+
+  it('keeps trying while the server wakes up', async () => {
+    const call = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch')).mockRejectedValueOnce(new BackendError('x', 502)).mockResolvedValue('up')
+    const onWaiting = vi.fn()
+    await expect(retryWhileWaking(call, onWaiting, 0)).resolves.toBe('up')
+    expect(onWaiting).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not retry a real answer, and gives up eventually', async () => {
+    const rejected = vi.fn().mockRejectedValue(new BackendError('no', 401))
+    await expect(retryWhileWaking(rejected, vi.fn(), 0)).rejects.toMatchObject({ status: 401 })
+    expect(rejected).toHaveBeenCalledTimes(1)
+    const down = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+    await expect(retryWhileWaking(down, vi.fn(), 0, 3)).rejects.toThrow('Failed to fetch')
+    expect(down).toHaveBeenCalledTimes(3)
   })
 
   it('surfaces a 404 from deleteAssessment as a BackendError', async () => {

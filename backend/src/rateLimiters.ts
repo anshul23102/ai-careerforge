@@ -1,4 +1,5 @@
 import rateLimit from 'express-rate-limit'
+import type { Request, Response } from 'express'
 
 // express-rate-limit's store is a module-level singleton shared across every
 // request in the process — including every test in the suite, which would
@@ -6,6 +7,10 @@ import rateLimit from 'express-rate-limit'
 // Vitest sets process.env.VITEST, so this only disables limiting in tests,
 // never in production.
 const skipInTests = () => process.env.VITEST === 'true'
+
+// For routes behind requireAuth. Counting per account instead of per IP means
+// a whole campus or office behind one address does not share a single quota.
+const byUser = (_req: Request, res: Response) => String(res.locals.userId)
 
 // Signup/login: generous enough for normal retries (typos, forgotten
 // passwords) but blocks credential-stuffing/brute-force loops.
@@ -26,6 +31,7 @@ export const assessmentLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: skipInTests,
+  keyGenerator: byUser,
   message: { error: 'Too many assessments requested. Please try again later.' },
 })
 
@@ -37,5 +43,17 @@ export const resumeParseLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: skipInTests,
+  keyGenerator: byUser,
   message: { error: 'Too many resume uploads. Please try again later.' },
+})
+
+// Starting a round and submitting it are one model call each.
+export const interviewLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: skipInTests,
+  keyGenerator: byUser,
+  message: { error: 'Too many interview requests. Please try again later.' },
 })

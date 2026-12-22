@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Brain, Target, FileText, MessageSquare, Briefcase, ArrowRight, Zap, CheckCircle, Star, Clock, BarChart3 } from "lucide-react";
+import { Brain, Target, FileText, MessageSquare, Briefcase, ArrowRight, Zap, CheckCircle, ClipboardList, Mic, Quote, Star } from "lucide-react";
 import InteractiveMesh from "../components/InteractiveMesh";
 import StarField from "../components/StarField";
 import NavAuthButtons from "../components/NavAuthButtons";
@@ -9,34 +9,34 @@ const dimensions = [
   {
     icon: Brain,
     title: "Technical Skills",
-    description: "DSA, system design, coding proficiency, and CS fundamentals, scored by an AI model against your target role and experience level.",
+    description: "Judged from what you built and how you explain it, then tested with interview questions. Not from a slider you set yourself.",
     color: "#6eb4ff",
     rgb: "110,180,255",
-    stat: "5 areas",
+    stat: "Tested",
   },
   {
     icon: FileText,
     title: "Resume Quality",
-    description: "AI reviews your experience, projects, and presentation for clarity and impact, and tells you what to sharpen.",
+    description: "Clarity, measurable impact, and fit for the role. Strengths come with the exact line from your resume that proves them.",
     color: "#a5b4fc",
     rgb: "165,180,252",
-    stat: "AI scored",
+    stat: "Quoted proof",
   },
   {
     icon: MessageSquare,
     title: "Communication",
-    description: "Your own rating of how clearly you explain your work, factored into the overall verdict.",
+    description: "Measured from your practice interview answers: how clear they are, and how specific. Until then we say it is untested.",
     color: "#c084fc",
     rgb: "192,132,252",
-    stat: "5 levels",
+    stat: "Measured",
   },
   {
     icon: Briefcase,
-    title: "Portfolio Strength",
-    description: "Your GitHub, LinkedIn, and portfolio site, read live so the feedback names your real projects.",
+    title: "Public Work",
+    description: "Your strongest GitHub repositories, their READMEs, and your portfolio site, read live so feedback names your real projects.",
     color: "#34d399",
     rgb: "52,211,153",
-    stat: "3 signals",
+    stat: "Read live",
   },
 ];
 
@@ -57,7 +57,7 @@ export default function Home() {
               style={{ background: "linear-gradient(135deg, #a5b4fc, #6eb4ff)" }}>
               <Target size={14} className="text-white" />
             </div>
-            <span className="font-semibold text-white text-sm tracking-tight">AI CareerForge</span>
+            <span className="hidden sm:inline font-semibold text-white text-sm tracking-tight">AI CareerForge</span>
           </div>
 
           {/* Nav links */}
@@ -83,7 +83,7 @@ export default function Home() {
           <div className="slide-up inline-flex items-center gap-2 mb-10">
             <span className="badge">
               <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse" />
-              AI-Powered · Free · Instant Results
+              Evidence, not guesswork
             </span>
           </div>
 
@@ -96,8 +96,8 @@ export default function Home() {
 
           {/* Subhead */}
           <p className="slide-up-delay-2 text-white/50 text-xl md:text-2xl font-normal max-w-2xl mx-auto leading-relaxed mb-12" style={{ letterSpacing: "-0.01em" }}>
-            Get your personalized Interview Readiness Score in under 2 minutes.
-            Four dimensions. One honest verdict.
+            We check your resume and projects against the job you want,
+            then interview you on the gaps.
           </p>
 
           {/* CTAs */}
@@ -115,10 +115,10 @@ export default function Home() {
           {/* Stat pills */}
           <div className="slide-up-delay-4 flex flex-wrap items-center justify-center gap-3 text-sm">
             {[
-              { icon: FileText, value: "7 formats", label: "Resume upload" },
-              { icon: Clock, value: "< 2 min", label: "To your score" },
-              { icon: BarChart3, value: "4 dimensions", label: "Analyzed" },
-              { icon: Star, value: "Free", label: "Always" },
+              { icon: Quote, value: "Quoted proof", label: "from your resume" },
+              { icon: ClipboardList, value: "Job match", label: "line by line" },
+              { icon: Mic, value: "5 questions", label: "about your work" },
+              { icon: Star, value: "Free", label: "to use" },
             ].map((s) => (
               <div key={s.label} className="glass px-4 py-2.5 rounded-2xl flex items-center gap-2.5 border border-white/06">
                 <s.icon size={15} className="text-purple-400 flex-shrink-0" />
@@ -127,12 +127,6 @@ export default function Home() {
               </div>
             ))}
           </div>
-        </div>
-
-        {/* Scroll cue */}
-        <div className="absolute bottom-10 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2">
-          <span className="text-white/25 text-xs tracking-widest uppercase">Scroll</span>
-          <div className="w-px h-10 bg-gradient-to-b from-white/25 to-transparent" />
         </div>
       </section>
 
@@ -154,7 +148,7 @@ export default function Home() {
               <span className="gradient-text-blue">Complete picture.</span>
             </h2>
             <p className="text-white/45 text-lg max-w-sm leading-relaxed md:text-right" style={{ letterSpacing: "-0.01em" }}>
-              Every angle that matters to an interviewer, evaluated by an AI model from your real profile data.
+              Each one has to be shown or tested. Anything we could not check is left out, and we tell you.
             </p>
           </div>
 
@@ -215,7 +209,7 @@ export default function Home() {
           <h2 className="display-lg text-white mb-20 max-w-xl">
             Three steps.
             <br />
-            <span className="gradient-text">Two minutes.</span>
+            <span className="gradient-text">One honest answer.</span>
           </h2>
 
           {/* Steps — full-width editorial cards */}
@@ -223,25 +217,25 @@ export default function Home() {
             {[
               {
                 number: "01",
-                title: "Create your account, tell us your goal",
-                body: "Quick signup, then your target role, experience level, and which companies you're aiming for. Takes about 30 seconds.",
-                time: "~30 sec",
+                title: "Tell us the job",
+                body: "Pick your target role and paste the job post. We check you against each requirement: shown, partly shown, or not shown.",
+                time: "1 min",
                 color: "#6eb4ff",
                 rgb: "110,180,255",
               },
               {
                 number: "02",
-                title: "Rate your skills & upload your resume",
-                body: "Self-assess across 5 technical areas on a 1–10 scale, then upload your resume in any common format. Our AI does the deep analysis.",
-                time: "~60 sec",
+                title: "Show your evidence",
+                body: "Upload your resume and link your GitHub. Rate yourself too, and see where you claim more than you show, or undersell what you have.",
+                time: "2 min",
                 color: "#a5b4fc",
                 rgb: "165,180,252",
               },
               {
                 number: "03",
-                title: "Get your score & action plan",
-                body: "Instant 0–100 readiness score across 4 dimensions, your specific strengths, what to fix, and a week-by-week action plan.",
-                time: "Instant",
+                title: "Prove it in an interview",
+                body: "Five questions on your own projects and gaps, each answer graded with feedback. Your score updates, and your plan tells you what to fix next.",
+                time: "15 min",
                 color: "#34d399",
                 rgb: "52,211,153",
               },
@@ -314,7 +308,7 @@ export default function Home() {
           </Link>
 
           <div className="mt-10 flex flex-wrap justify-center gap-6 text-sm text-white/30">
-            {["Free account, 30 seconds", "100% free", "Results in under 2 min"].map((t) => (
+            {["Free account", "Share links never show your resume", "Delete your data any time"].map((t) => (
               <span key={t} className="flex items-center gap-2">
                 <CheckCircle size={14} className="text-green-400" />
                 {t}

@@ -12,7 +12,7 @@ const spaceGrotesk = Space_Grotesk({
 
 export const metadata: Metadata = {
   title: "AI CareerForge - Interview Readiness",
-  description: "Assess your interview readiness in under 2 minutes with AI",
+  description: "Check your resume and projects against the job you want, then practice an interview built from your own work.",
 };
 
 export default function RootLayout({

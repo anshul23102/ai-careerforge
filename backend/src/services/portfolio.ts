@@ -6,15 +6,23 @@ import { fetchSafely, assertSafeUrl, UnsafeUrlError } from './urlSafety'
 // (React/Vue/etc with no server-rendered content) — this little text is the
 // signal to fall back to headless rendering instead.
 const LIKELY_SPA_SHELL_THRESHOLD = 200
+const MAX_TEXT = 2500
 
+// People type "me.dev" as often as "https://me.dev".
+function withScheme(url: string): string {
+  return /^[a-z][a-z\d+.-]*:\/\//i.test(url) ? url : `https://${url}`
+}
+
+// Returns the page's readable text, or null if there is none to be had.
 export async function fetchPortfolioData(
-  url: string,
+  rawUrl: string,
   render: (url: string) => Promise<string | null> = renderPageHtml
-): Promise<string> {
+): Promise<string | null> {
+  const url = withScheme(rawUrl.trim())
   try {
     await assertSafeUrl(url)
   } catch (error) {
-    if (error instanceof UnsafeUrlError) return 'Portfolio URL could not be fetched.'
+    if (error instanceof UnsafeUrlError) return null
     throw error
   }
 
@@ -23,21 +31,17 @@ export async function fetchPortfolioData(
       headers: { 'User-Agent': 'Mozilla/5.0 (compatible; AI-CareerForge-bot/1.0)' },
       signal: AbortSignal.timeout(5000),
     })
-    if (!res.ok) return `Portfolio site returned status ${res.status}.`
+    if (!res.ok) return null
 
-    let text = stripHtmlToText(await res.text())
+    let text = stripHtmlToText(await res.text(), MAX_TEXT)
 
     if (text.length < LIKELY_SPA_SHELL_THRESHOLD) {
       const renderedHtml = await render(url)
-      if (renderedHtml) text = stripHtmlToText(renderedHtml)
+      if (renderedHtml) text = stripHtmlToText(renderedHtml, MAX_TEXT)
     }
 
-    if (!text) {
-      return 'Portfolio site returned no readable text (it may require JavaScript that failed to render).'
-    }
-
-    return `Portfolio website content (${url}):\n${text}`
+    return text || null
   } catch {
-    return 'Portfolio site could not be fetched (may block bots or timed out).'
+    return null
   }
 }

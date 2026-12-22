@@ -20,12 +20,12 @@ export default function NavAuthButtons() {
           className="btn-primary text-sm px-5 py-2 flex items-center gap-1.5"
           style={{ padding: '0.45rem 1.2rem', fontSize: '0.85rem' }}
         >
-          New Assessment
-          <ArrowRight size={14} />
+          <span><span className="hidden sm:inline">New </span>Assess<span className="hidden sm:inline">ment</span></span>
+          <ArrowRight size={14} className="hidden sm:block" />
         </Link>
         <button
           onClick={logout}
-          className="text-sm font-medium text-white/40 hover:text-white/70 transition-colors duration-200"
+          className="text-sm font-medium text-white/60 hover:text-white whitespace-nowrap transition-colors duration-200"
         >
           Log out
         </button>

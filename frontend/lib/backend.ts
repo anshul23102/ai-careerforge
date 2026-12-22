@@ -1,16 +1,35 @@
-import type { AssessmentData, AnalysisResult } from '@ai-careerforge/shared'
+import type { AssessmentData, AnalysisResult, InterviewRound } from '@ai-careerforge/shared'
 
 export const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'https://ai-careerforge-backend-mfcs.onrender.com'
 
-export class BackendError extends Error {}
+export class BackendError extends Error {
+  constructor(message: string, readonly status?: number) {
+    super(message)
+  }
+}
 
 async function parseJsonOrThrow(res: Response): Promise<unknown> {
   const data = await res.json().catch(() => null)
   if (!res.ok) {
     const message = (data as { error?: string } | null)?.error || `Request failed with status ${res.status}`
-    throw new BackendError(message)
+    throw new BackendError(message, res.status)
   }
   return data
+}
+
+// The free backend sleeps when idle and takes up to a minute to wake. Keeps
+// trying through that, but gives up at once on a real answer such as 401 or 404.
+export async function retryWhileWaking<T>(call: () => Promise<T>, onWaiting: () => void, delayMs = 3000, attempts = 25): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await call()
+    } catch (error) {
+      const isRealAnswer = error instanceof BackendError && error.status !== undefined && error.status < 500
+      if (isRealAnswer || attempt >= attempts) throw error
+      onWaiting()
+      await new Promise((resolve) => setTimeout(resolve, delayMs))
+    }
+  }
 }
 
 export interface AuthUser {
@@ -78,7 +97,10 @@ export async function parseResume(token: string, file: File): Promise<{ text: st
   return parseJsonOrThrow(res) as Promise<{ text: string }>
 }
 
-export type AssessmentSubmission = Omit<AssessmentData, 'name' | 'email'>
+export type AssessmentSubmission = Omit<
+  AssessmentData,
+  'name' | 'email' | 'linkedinUrl' | 'communicationRating' | 'hasProjects'
+>
 
 export async function createAssessment(
   token: string,
@@ -99,6 +121,7 @@ export interface AssessmentSummary {
   createdAt: string
   overallScore?: number
   level?: string
+  interviewed?: boolean
 }
 
 export async function listAssessments(token: string): Promise<{ assessments: AssessmentSummary[] }> {
@@ -111,6 +134,9 @@ export async function listAssessments(token: string): Promise<{ assessments: Ass
 export interface AssessmentDetail extends AssessmentSubmission {
   id: string
   result: AnalysisResult
+  interview: InterviewRound | null
+  interviewHistory: Array<{ completedAt: string; technical: number; communication: number }>
+  completedTasks: string[]
   isPublic: boolean
   createdAt: string
 }
@@ -163,4 +189,36 @@ export async function deleteAccount(token: string, password: string): Promise<{ 
     body: JSON.stringify({ password }),
   })
   return parseJsonOrThrow(res) as Promise<{ deleted: boolean }>
+}
+
+export async function saveCompletedTasks(token: string, id: string, completedTasks: string[]): Promise<{ completedTasks: string[] }> {
+  const res = await fetch(`${BACKEND_URL}/assessments/${id}/tasks`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ completedTasks }),
+  })
+  return parseJsonOrThrow(res) as Promise<{ completedTasks: string[] }>
+}
+
+// Starts a round, or returns the one already in progress.
+export async function startInterview(token: string, id: string): Promise<{ interview: InterviewRound }> {
+  const res = await fetch(`${BACKEND_URL}/assessments/${id}/interview`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  return parseJsonOrThrow(res) as Promise<{ interview: InterviewRound }>
+}
+
+export async function submitInterview(
+  token: string,
+  id: string,
+  roundId: string,
+  answers: Array<{ questionId: string; answer: string }>
+): Promise<{ interview: InterviewRound; result: AnalysisResult }> {
+  const res = await fetch(`${BACKEND_URL}/assessments/${id}/interview/answers`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ roundId, answers }),
+  })
+  return parseJsonOrThrow(res) as Promise<{ interview: InterviewRound; result: AnalysisResult }>
 }

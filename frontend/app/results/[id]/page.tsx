@@ -1,20 +1,23 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import ResultsDashboard from '../../../components/ResultsDashboard'
+import Dots from '../../../components/Dots'
 import InteractiveMesh from '../../../components/InteractiveMesh'
 import { useAuth } from '../../../contexts/AuthContext'
-import { getAssessment, shareAssessment, unshareAssessment, type AssessmentDetail } from '../../../lib/backend'
+import { getAssessment, saveCompletedTasks, shareAssessment, unshareAssessment, BackendError, type AssessmentDetail } from '../../../lib/backend'
 
 export default function ResultsPage() {
   const params = useParams<{ id: string }>()
   const router = useRouter()
   const { token, user, isLoading: isAuthLoading } = useAuth()
   const [assessment, setAssessment] = useState<AssessmentDetail | null>(null)
-  const [error, setError] = useState(false)
+  const [error, setError] = useState<'missing' | 'offline' | null>(null)
   const [loading, setLoading] = useState(true)
+  // One save at a time, so quick ticks cannot overwrite each other out of order.
+  const lastSave = useRef<Promise<unknown>>(Promise.resolve())
 
   useEffect(() => {
     if (isAuthLoading) return
@@ -24,7 +27,7 @@ export default function ResultsPage() {
     }
     getAssessment(token, params.id)
       .then(setAssessment)
-      .catch(() => setError(true))
+      .catch((err) => setError(err instanceof BackendError && err.status === 404 ? 'missing' : 'offline'))
       .finally(() => setLoading(false))
   }, [isAuthLoading, token, params.id, router])
 
@@ -34,13 +37,8 @@ export default function ResultsPage() {
         <InteractiveMesh />
         <div className="orb orb-purple" style={{ width: 400, height: 400, top: '50%', left: '50%', transform: 'translate(-50%,-50%)' }} />
         <div className="relative z-10 text-center">
-          <div className="text-4xl mb-6">⚡</div>
           <h2 className="text-2xl font-bold text-white mb-4">Loading your results...</h2>
-          <div className="flex gap-3 justify-center">
-            <div className="w-3 h-3 rounded-full bg-blue-400 dot-1" />
-            <div className="w-3 h-3 rounded-full bg-purple-400 dot-2" />
-            <div className="w-3 h-3 rounded-full bg-pink-400 dot-3" />
-          </div>
+          <Dots />
         </div>
       </div>
     )
@@ -52,10 +50,11 @@ export default function ResultsPage() {
         <InteractiveMesh />
         <div className="orb orb-purple" style={{ width: 350, height: 350, top: '50%', left: '50%', transform: 'translate(-50%,-50%)', opacity: 0.1 }} />
         <div className="relative z-10 text-center glass-strong rounded-3xl p-12 max-w-md w-full gradient-border">
-          <div className="text-5xl mb-4">😕</div>
-          <h2 className="text-2xl font-bold text-white mb-3">No Results Found</h2>
+          <h2 className="text-2xl font-bold text-white mb-3">{error === 'offline' ? 'Could not load this result' : 'No results found'}</h2>
           <p className="text-white/50 mb-8">
-            We couldn&apos;t find this assessment. It may not exist, or it might belong to a different account.
+            {error === 'offline'
+              ? 'The server did not answer. It may be waking up, so give it a moment and reload the page.'
+              : 'This assessment may have been deleted, or it belongs to a different account.'}
           </p>
           <Link href="/assess" className="btn-primary inline-flex items-center gap-2">
             Take the Assessment <span>→</span>
@@ -70,6 +69,16 @@ export default function ResultsPage() {
     await shareAssessment(token, params.id)
     setAssessment((current) => (current ? { ...current, isPublic: true } : current))
     return `${window.location.origin}/share/${params.id}`
+  }
+
+  function handleTasksChange(completedTasks: string[]) {
+    if (!token || !assessment) return
+    const previous = assessment.completedTasks
+    const show = (tasks: string[]) => setAssessment((current) => (current ? { ...current, completedTasks: tasks } : current))
+    show(completedTasks)
+    lastSave.current = lastSave.current
+      .then(() => saveCompletedTasks(token, params.id, completedTasks))
+      .catch(() => show(previous))
   }
 
   async function handleStopSharing() {
@@ -94,8 +103,14 @@ export default function ResultsPage() {
       )}
       <ResultsDashboard
         result={assessment.result}
-        candidateName={user?.name || 'there'}
+        candidateName={user?.name ?? null}
         resolveShareUrl={resolveShareUrl}
+        owner={{
+          assessmentId: params.id,
+          interview: assessment.interview?.status ?? 'none',
+          completedTasks: assessment.completedTasks,
+          onTasksChange: handleTasksChange,
+        }}
       />
     </>
   )

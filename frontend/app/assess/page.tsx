@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { Suspense } from 'react'
 import Link from 'next/link'
 import { Target } from 'lucide-react'
 import AssessmentForm from '../../components/AssessmentForm'
@@ -6,7 +7,7 @@ import InteractiveMesh from '../../components/InteractiveMesh'
 
 export const metadata: Metadata = {
   title: 'Assess Yourself - AI CareerForge',
-  description: 'Complete your interview readiness assessment in under 2 minutes.',
+  description: 'Check your resume, projects and target job for evidence, then take a practice interview.',
 }
 
 export default function AssessPage() {
@@ -32,7 +33,10 @@ export default function AssessPage() {
         </div>
       </nav>
 
-      <AssessmentForm />
+      {/* useSearchParams needs a boundary for this page to be prerendered */}
+      <Suspense>
+        <AssessmentForm />
+      </Suspense>
     </main>
   )
 }

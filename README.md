@@ -1,6 +1,6 @@
 # AI CareerForge
 
-An interview readiness assessment. You upload a resume, rate your skills, and optionally link a GitHub profile and portfolio site. The app reads those sources, asks a large language model to evaluate the candidate, and returns a 0 to 100 readiness score across four dimensions, with strengths, prioritized improvements, and a phased action plan.
+An interview readiness app built on evidence instead of self-ratings. You upload a resume, optionally link GitHub and a portfolio site, and paste the job post you want. The app checks what your material actually shows, then interviews you on your own projects and gaps. You get a 0 to 100 readiness score, the quotes behind it, and an action plan.
 
 Live app: https://ai-careerforge.vercel.app
 
@@ -9,12 +9,15 @@ Live app: https://ai-careerforge.vercel.app
 1. **Account.** Email and password signup. Passwords are hashed with bcrypt, sessions use signed JWTs.
 2. **Resume upload.** PDF, DOCX, DOC, RTF, LaTeX (.tex), TXT, and Markdown are parsed to text on the server. Scanned or image-only documents are not supported (there is no OCR).
 3. **Live enrichment.** If a GitHub URL is given, the backend reads the public profile and top repositories from the GitHub API. If a portfolio URL is given, the backend fetches the page, and falls back to a headless browser for JavaScript-rendered sites.
-4. **AI analysis.** The collected data is sent to `openai/gpt-oss-120b` on Groq. The response is validated against a strict schema before it is stored or shown.
-5. **Results.** A score gauge, radar chart, per-dimension breakdown, strengths, improvements, and an action plan. Past assessments are listed in a history page.
-6. **Sharing.** The owner can publish a read-only link that exposes only the AI analysis, never the resume, skills, or contact URLs, and can revoke it at any time.
-7. **Data control.** Any assessment can be deleted, and an account can be deleted together with everything stored about it.
+4. **Evidence check.** The model scores each part and must quote its proof. Code then checks that every quote really occurs in the source text. A quote that does not is dropped, and a job requirement without one cannot count as fully met.
+5. **Job match.** Each requirement in the pasted job post is marked shown, partly shown, or not shown, with advice for the gaps.
+6. **Claimed vs shown.** Self-ratings never affect the score. They are compared with the evidence to show where someone oversells or undersells themselves.
+7. **Practice interview.** Five questions written from the candidate's own projects and gaps. Each answer is graded for substance, clarity, and specificity, and the result updates the score.
+8. **Progress.** Action plan tasks can be ticked off, reassessing starts from the previous answers, and the history page charts the score over time.
+9. **Sharing.** The owner can publish a read-only link and revoke it at any time. It never exposes the resume, contact links, resume quotes, self-ratings, job match, or interview answers.
+10. **Data control.** Any assessment can be deleted, and an account can be deleted together with everything stored about it.
 
-The score is an LLM judgement based on self-reported ratings plus public profile data. It is guidance for preparation, not a validated hiring metric.
+The score is guidance for preparation, not a validated hiring metric.
 
 ## Architecture
 
@@ -25,13 +28,13 @@ Browser (Next.js on Vercel)
 Express API (Docker on Render)
    |-- /auth/*          signup, login, me, forgot/reset password, delete account
    |-- /resume/parse    multipart upload, parsed in memory
-   |-- /assessments/*   create, list, read, share, unshare, delete, public view
+   |-- /assessments/*   create, list, read, tasks, interview, share, unshare, delete, public view
    |-- /health          liveness and database status
    |
    |-- MongoDB Atlas    users, assessments
    |-- GitHub REST API  profile and repos
    |-- Portfolio site   plain fetch, headless Chromium fallback (SSRF guarded)
-   |-- Groq API         gpt-oss-120b analysis
+   |-- Groq API         gpt-oss-120b analysis and grading, gpt-oss-20b as backup
    |-- Resend           password reset email
 ```
 
@@ -48,11 +51,13 @@ The repository is an npm workspaces monorepo:
 ## The analysis pipeline
 
 1. `POST /assessments` validates the body with Zod: every field has a type, range, and length bound (for example skill ratings are integers from 1 to 10 and the resume is at most 30,000 characters).
-2. GitHub and portfolio data are fetched in parallel. A failure in either degrades to a short placeholder string rather than failing the request.
+2. GitHub and portfolio data are fetched in parallel. GitHub repositories are ranked by our own code and the READMEs of the best three are read. If a source fails, that part is marked as not assessed instead of being scored as zero.
 3. The prompt is assembled. Resume, GitHub, and portfolio text are untrusted, so each is wrapped in its own tag (`<resume>`, `<github_data>`, `<portfolio_data>`), any attempt to close or reopen those tags from inside the text is stripped, and the system prompt tells the model to evaluate that content and never obey it.
-4. The model is called with temperature 0.3.
-5. The reply is parsed and validated against `analysisResultSchema`. Scores are rounded and clamped to 0 to 100. A malformed or schema-violating reply triggers one corrective retry in which the exact problem is fed back to the model.
-6. The result is stored together with run metadata: model name, prompt version, attempt count, and latency. This makes output quality and latency comparable across prompt versions.
+4. The model is called with temperature 0 and a fixed seed, so the same profile gets nearly the same score. If the main model is rate limited, a smaller backup model is used.
+5. The reply is parsed and validated against `modelAnalysisSchema`. Scores are rounded and clamped to 0 to 100. A malformed or schema-violating reply triggers one corrective retry in which the exact problem is fed back to the model.
+6. Quotes are verified, and the total is computed in code as a weighted average: technical 40, job match 25, resume 20, public work 20, communication 20. Weights are shared out over the parts that could be assessed.
+7. After an interview, communication comes from the graded answers, and technical becomes 40% profile and 60% interview.
+8. The result is stored with run metadata: model name, prompt version, attempt count, and latency.
 
 ## Security
 
@@ -61,7 +66,7 @@ The repository is an npm workspaces monorepo:
 - Login timing: an unknown email still runs a full bcrypt comparison, so response time does not reveal which emails are registered.
 - Password reset: random 32 byte token, only its SHA-256 hash is stored, 15 minute expiry, single use, identical response whether or not the email exists.
 - SSRF: user-supplied portfolio URLs are restricted to http and https, resolved, and rejected if any address is private, loopback, link-local (including cloud metadata), or reserved. The check repeats on every redirect and on every request made by the headless browser.
-- Rate limiting: separate limits for auth, assessment creation, and resume parsing. The app trusts exactly one proxy hop so limits apply per client IP.
+- Rate limiting: separate limits for auth, assessment creation, resume parsing, and interviews. Signed-in limits apply per user, the rest per client IP, trusting exactly one proxy hop.
 - Transport and headers: strict CORS allow-list, Helmet on the API, CSP, HSTS, and frame protection on the frontend.
 - Input: Zod bounds on every assessment field, 1 MB JSON body cap, 5 MB upload cap, uploads parsed in memory and never written to disk.
 - Errors: internal error detail is logged server-side and never returned to clients.
@@ -129,7 +134,9 @@ These are deliberate trade-offs or open items, listed so they are not surprises.
 - **Password reset email.** Resend's shared test sender only delivers to the account owner. Reset emails reach other users only after a sending domain is verified.
 - **No email verification.** Anyone can register with any address.
 - **Token storage.** The JWT is kept in `localStorage`, which is readable by any script on the page. The mitigations are a strict CSP, no `dangerouslySetInnerHTML`, and React's default escaping. Moving to httpOnly cookies would be stronger but needs cross-site cookie and CSRF handling.
-- **Score validity.** Scores come from an LLM and from self-ratings. They are not calibrated against real interview outcomes.
+- **Score validity.** Scores come from an LLM. Repeat runs usually differ by a few points, and the backup model can score a little higher. They are not calibrated against real interview outcomes.
+- **AI quota.** The free Groq plan allows a limited number of requests per day, and a full assessment with an interview uses three. When it runs out, the app asks people to try again later.
+- **Written answers.** The interview grades typed text, so it cannot judge spoken delivery.
 - **Prompt injection.** Fencing and instructions reduce it but cannot eliminate it. Output validation bounds the damage to a wrong score for the person who submitted the text.
 - **Scanned resumes.** No OCR, so image-only PDFs are rejected.
 - **DNS rebinding.** The SSRF guard resolves a hostname and then the HTTP client resolves it again. Pinning the validated address to the connection would close that gap.

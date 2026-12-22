@@ -4,23 +4,17 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { Clock, ArrowRight, Brain, Trash2 } from 'lucide-react'
+import Dots from '../../components/Dots'
+import ScoreTrend from '../../components/ScoreTrend'
+import { getLevelColor } from '../../lib/levels'
 import { useAuth } from '../../contexts/AuthContext'
 import { listAssessments, deleteAssessment, deleteAccount, BackendError, type AssessmentSummary } from '../../lib/backend'
-
-function getLevelColor(level?: string): string {
-  switch (level) {
-    case 'Beginner': return '#f97316'
-    case 'Intermediate': return '#eab308'
-    case 'Advanced': return '#3b82f6'
-    case 'Expert': return '#34d399'
-    default: return '#94a3b8'
-  }
-}
 
 export default function HistoryPage() {
   const router = useRouter()
   const { token, isLoading: isAuthLoading, logout } = useAuth()
   const [assessments, setAssessments] = useState<AssessmentSummary[] | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [showDeleteAccount, setShowDeleteAccount] = useState(false)
   const [deletePassword, setDeletePassword] = useState('')
   const [deleteError, setDeleteError] = useState('')
@@ -58,7 +52,9 @@ export default function HistoryPage() {
       router.push('/login')
       return
     }
-    listAssessments(token).then((data) => setAssessments(data.assessments))
+    listAssessments(token)
+      .then((data) => setAssessments(data.assessments))
+      .catch(() => setLoadFailed(true))
   }, [isAuthLoading, token, router])
 
   return (
@@ -71,22 +67,23 @@ export default function HistoryPage() {
           <h1 className="text-3xl md:text-4xl font-bold mb-2">
             Your <span className="gradient-text">Assessment History</span>
           </h1>
-          <p className="text-white/50">Every readiness score you&apos;ve earned, in one place</p>
+          <p className="text-white/50">See whether your preparation is working</p>
         </div>
 
-        {assessments === null && (
+        {loadFailed && (
+          <p role="alert" className="glass-strong rounded-2xl p-6 text-center text-white/70">
+            We could not load your history. The server may be waking up, so give it a moment and reload the page.
+          </p>
+        )}
+
+        {assessments === null && !loadFailed && (
           <div className="flex justify-center py-16">
-            <div className="flex gap-3">
-              <div className="w-3 h-3 rounded-full bg-blue-400 dot-1" />
-              <div className="w-3 h-3 rounded-full bg-purple-400 dot-2" />
-              <div className="w-3 h-3 rounded-full bg-pink-400 dot-3" />
-            </div>
+            <Dots />
           </div>
         )}
 
         {assessments?.length === 0 && (
           <div className="glass-strong rounded-3xl p-12 text-center gradient-border">
-            <div className="text-5xl mb-4">📋</div>
             <h2 className="text-xl font-bold text-white mb-2">No assessments yet</h2>
             <p className="text-white/50 mb-8">Take your first assessment to see it show up here.</p>
             <Link href="/assess" className="btn-primary inline-flex items-center gap-2">
@@ -97,7 +94,11 @@ export default function HistoryPage() {
 
         {assessments && assessments.length > 0 && (
           <div className="space-y-4">
-            {assessments.map((a) => {
+            <ScoreTrend assessments={assessments} />
+            {assessments.map((a, i) => {
+              // Newest first, so the previous attempt at this role comes later.
+              const previous = assessments.slice(i + 1).find((b) => b.targetRole === a.targetRole)
+              const change = previous?.overallScore !== undefined && a.overallScore !== undefined ? a.overallScore - previous.overallScore : null
               const color = getLevelColor(a.level)
               return (
                 <div key={a.id} className="flex items-stretch gap-2">
@@ -111,18 +112,26 @@ export default function HistoryPage() {
                       className="w-12 h-12 rounded-2xl flex items-center justify-center font-bold text-lg flex-shrink-0"
                       style={{ background: `${color}18`, color, border: `1px solid ${color}33` }}
                     >
-                      {a.overallScore ?? '—'}
+                      {a.overallScore ?? '?'}
                     </div>
                     <div>
                       <div className="font-semibold text-white">{a.targetRole}</div>
-                      <div className="text-white/40 text-sm flex items-center gap-1.5">
+                      <div className="text-white/55 text-sm flex flex-wrap items-center gap-1.5">
                         <Clock size={12} />
                         {new Date(a.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}
                         {a.level && <span className="ml-1">&middot; {a.level}</span>}
+                        {a.interviewed && <span className="ml-1">&middot; Interviewed</span>}
                       </div>
                     </div>
                   </div>
-                  <ArrowRight size={18} className="text-white/30 flex-shrink-0" />
+                  <div className="flex items-center gap-3 flex-shrink-0">
+                    {!!change && (
+                      <span className="text-sm font-semibold tabular-nums" style={{ color: change > 0 ? '#34d399' : '#f87171' }} title="Change since your last assessment for this role">
+                        {change > 0 ? '+' : ''}{change}
+                      </span>
+                    )}
+                    <ArrowRight size={18} className="text-white/40" />
+                  </div>
                 </Link>
                 <button
                   type="button"

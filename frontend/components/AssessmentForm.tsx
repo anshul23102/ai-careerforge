@@ -1,678 +1,530 @@
 'use client'
 
-import { useState, useEffect, useRef, type ChangeEvent, type DragEvent } from 'react'
+import { useState, useEffect, useRef, type ChangeEvent, type DragEvent, type ReactNode } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import {
-  Briefcase, ChevronRight, ChevronLeft,
-  FileText, Brain, GitBranch, Link2, Globe, MessageSquare,
-  CheckCircle, Loader2, Clock
+  Boxes, Brain, Briefcase, CheckCircle, ChevronLeft, ChevronRight, ClipboardList,
+  Code2, Cpu, FileText, GitBranch, Globe, Loader2, Network, Rocket,
 } from 'lucide-react'
 import { MAX_FILE_SIZE_BYTES, SUPPORTED_EXTENSIONS } from '@ai-careerforge/parsers/constants'
 import { useAuth } from '../contexts/AuthContext'
-import { parseResume, createAssessment, BackendError, type AssessmentSubmission } from '../lib/backend'
+import { parseResume, createAssessment, getAssessment, BackendError, type AssessmentSubmission } from '../lib/backend'
+import Dots from './Dots'
 
 const ROLES = [
   'Software Engineer',
   'Frontend Developer',
   'Backend Developer',
   'Full Stack Developer',
-  'Data Scientist',
+  'AI Engineer',
   'ML Engineer',
+  'Data Scientist',
+  'Data Analyst',
   'DevOps Engineer',
   'Product Manager',
-  'Other',
 ]
+const OTHER = 'Other'
 
 const EXPERIENCE_LEVELS = [
   { value: 'fresher', label: 'Fresher', subtitle: 'No experience yet' },
   { value: 'intern', label: 'Intern/Student', subtitle: 'Currently studying or interning' },
-  { value: '1-2years', label: '1–2 Years', subtitle: 'Junior engineer' },
-  { value: '3-5years', label: '3–5 Years', subtitle: 'Mid-level engineer' },
+  { value: '1-2years', label: '1 to 2 Years', subtitle: 'Junior engineer' },
+  { value: '3-5years', label: '3 to 5 Years', subtitle: 'Mid-level engineer' },
 ] as const
 
 const SKILLS = [
-  { key: 'dsa', label: 'Data Structures & Algorithms', icon: '🧩' },
-  { key: 'systemDesign', label: 'System Design', icon: '🏗️' },
-  { key: 'projects', label: 'Projects & Practical Experience', icon: '🚀' },
-  { key: 'coding', label: 'Coding Proficiency', icon: '💻' },
-  { key: 'csFundamentals', label: 'CS Fundamentals', icon: '📚' },
+  { key: 'dsa', label: 'Data Structures & Algorithms', icon: Boxes },
+  { key: 'systemDesign', label: 'System Design', icon: Network },
+  { key: 'projects', label: 'Projects & Practical Experience', icon: Rocket },
+  { key: 'coding', label: 'Coding Proficiency', icon: Code2 },
+  { key: 'csFundamentals', label: 'CS Fundamentals', icon: Cpu },
 ] as const
 
-const COMMUNICATION_LEVELS = [
-  { rating: 1, label: 'Needs Work', emoji: '😅' },
-  { rating: 2, label: 'Basic', emoji: '🙂' },
-  { rating: 3, label: 'Good', emoji: '😊' },
-  { rating: 4, label: 'Strong', emoji: '😎' },
-  { rating: 5, label: 'Excellent', emoji: '🌟' },
-]
+const STEPS = ['Your goal', 'Your evidence', 'Your view']
+const MAX_RESUME = 30000
+const MAX_JOB = 15000
 
-function getSkillLabel(v: number): string {
-  if (v <= 3) return 'Beginner'
-  if (v <= 6) return 'Intermediate'
-  if (v <= 9) return 'Advanced'
-  return 'Expert'
+function skillTone(v: number): { label: string; color: string } {
+  if (v <= 3) return { label: 'Beginner', color: '#f97316' }
+  if (v <= 6) return { label: 'Intermediate', color: '#eab308' }
+  if (v <= 9) return { label: 'Advanced', color: '#6eb4ff' }
+  return { label: 'Expert', color: '#34d399' }
 }
 
-function getSkillColor(v: number): string {
-  if (v <= 3) return '#f97316'
-  if (v <= 6) return '#eab308'
-  if (v <= 9) return '#3b82f6'
-  return '#22c55e'
-}
-
-const defaultFormData: AssessmentSubmission = {
+const emptyForm: AssessmentSubmission = {
   targetRole: '',
   experienceLevel: 'fresher',
   targetCompanies: '',
+  jobDescription: '',
   resumeText: '',
-  skills: {
-    dsa: 5,
-    systemDesign: 5,
-    projects: 5,
-    coding: 5,
-    csFundamentals: 5,
-  },
+  skills: { dsa: 5, systemDesign: 5, projects: 5, coding: 5, csFundamentals: 5 },
   githubUrl: '',
-  linkedinUrl: '',
   portfolioUrl: '',
-  communicationRating: 3,
-  hasProjects: false,
 }
 
 const stepVariants = {
-  enter: (dir: number) => ({
-    x: dir > 0 ? 80 : -80,
-    opacity: 0,
-  }),
+  enter: (dir: number) => ({ x: dir > 0 ? 60 : -60, opacity: 0 }),
   center: { x: 0, opacity: 1 },
-  exit: (dir: number) => ({
-    x: dir > 0 ? -80 : 80,
-    opacity: 0,
-  }),
+  exit: (dir: number) => ({ x: dir > 0 ? -60 : 60, opacity: 0 }),
+}
+
+// A refresh should not cost someone their work. The draft is kept for this tab
+// only, and per account, so the next person to log in here never sees it.
+const draftKey = (userId: string) => `ai-careerforge.draft.${userId}`
+
+function readDraft(userId: string): AssessmentSubmission | null {
+  try {
+    const saved = sessionStorage.getItem(draftKey(userId))
+    return saved ? { ...emptyForm, ...JSON.parse(saved) } : null
+  } catch {
+    return null
+  }
+}
+
+function writeDraft(userId: string, draft: AssessmentSubmission | null) {
+  try {
+    if (draft) sessionStorage.setItem(draftKey(userId), JSON.stringify(draft))
+    else sessionStorage.removeItem(draftKey(userId))
+  } catch {
+    // Storage can be full or blocked. The form still works without it.
+  }
 }
 
 export default function AssessmentForm() {
   const router = useRouter()
-  const { user, token, isLoading: isAuthLoading } = useAuth()
-  const [currentStep, setCurrentStep] = useState(1)
-  const [direction, setDirection] = useState(1)
-  const [formData, setFormData] = useState<AssessmentSubmission>(defaultFormData)
-  const [isSubmitting, setIsSubmitting] = useState(false)
-  const [errors, setErrors] = useState<Record<string, string>>({})
-  const [elapsedTime, setElapsedTime] = useState(0)
-  const startTime = useRef(Date.now())
-  const [resumeFile, setResumeFile] = useState<File | null>(null)
-  const [isParsingResume, setIsParsingResume] = useState(false)
-  const [isDragging, setIsDragging] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  const { user, token, isLoading } = useAuth()
+  const from = useSearchParams().get('from')
+  const [earlier, setEarlier] = useState<AssessmentSubmission | null>(null)
+  const [earlierFailed, setEarlierFailed] = useState(false)
 
   useEffect(() => {
-    if (!isAuthLoading && !token) router.push('/login')
-  }, [isAuthLoading, token, router])
+    if (!isLoading && !token) router.push('/login')
+  }, [isLoading, token, router])
 
+  // Reassessing: start from what was submitted last time.
   useEffect(() => {
-    const interval = setInterval(() => {
-      setElapsedTime(Math.floor((Date.now() - startTime.current) / 1000))
-    }, 1000)
-    return () => clearInterval(interval)
-  }, [])
+    if (!token || !from) return
+    getAssessment(token, from)
+      .then((a) => setEarlier({
+        targetRole: a.targetRole,
+        experienceLevel: a.experienceLevel,
+        targetCompanies: a.targetCompanies,
+        jobDescription: a.jobDescription,
+        resumeText: a.resumeText,
+        skills: a.skills,
+        githubUrl: a.githubUrl,
+        portfolioUrl: a.portfolioUrl,
+      }))
+      .catch(() => setEarlierFailed(true))
+  }, [token, from])
 
-  const formatTime = (s: number) => {
-    const m = Math.floor(s / 60)
-    const sec = s % 60
-    return `${m}:${sec.toString().padStart(2, '0')}`
+  if (isLoading || !token || !user || (from && !earlier && !earlierFailed)) {
+    return <div className="min-h-screen flex items-center justify-center"><Dots /></div>
   }
 
+  return <Steps token={token} userId={user.id} firstName={user.name.split(' ')[0]} earlier={earlier} />
+}
+
+function Steps({ token, userId, firstName, earlier }: {
+  token: string
+  userId: string
+  firstName: string
+  earlier: AssessmentSubmission | null
+}) {
+  const router = useRouter()
+  const [step, setStep] = useState(1)
+  const [direction, setDirection] = useState(1)
+  const [form, setForm] = useState<AssessmentSubmission>(() => earlier ?? readDraft(userId) ?? emptyForm)
+  const [isOtherRole, setIsOtherRole] = useState(() => !!form.targetRole && !ROLES.includes(form.targetRole))
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [fileName, setFileName] = useState('')
+  const [isPasting, setIsPasting] = useState(false)
+  const [isParsing, setIsParsing] = useState(false)
+  const [isDragging, setIsDragging] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!isSubmitting) writeDraft(userId, form)
+  }, [userId, form, isSubmitting])
+
   function update<K extends keyof AssessmentSubmission>(key: K, value: AssessmentSubmission[K]) {
-    setFormData((prev) => ({ ...prev, [key]: value }))
+    setForm((prev) => ({ ...prev, [key]: value }))
     setErrors((prev) => ({ ...prev, [key]: '' }))
   }
 
-  function updateSkill(key: keyof AssessmentSubmission['skills'], value: number) {
-    setFormData((prev) => ({
-      ...prev,
-      skills: { ...prev.skills, [key]: value },
-    }))
-  }
-
-  async function handleResumeFile(file: File) {
+  async function handleFile(file: File) {
+    const fail = (message: string) => setErrors((prev) => ({ ...prev, resumeText: message }))
     const ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase()
-
     if (!SUPPORTED_EXTENSIONS.includes(ext)) {
-      setErrors((prev) => ({
-        ...prev,
-        resumeText: `Unsupported file type "${ext}". Supported formats: PDF, DOCX, DOC, RTF, TEX, TXT, MD.`,
-      }))
+      fail(`"${ext}" files are not supported. Use PDF, DOCX, DOC, RTF, TEX, TXT or MD.`)
       return
     }
-
     if (file.size > MAX_FILE_SIZE_BYTES) {
-      setErrors((prev) => ({ ...prev, resumeText: 'This file is larger than 5MB. Please upload a smaller file.' }))
+      fail('This file is larger than 5MB. Please upload a smaller file.')
       return
     }
 
-    if (!token) return
-
-    setIsParsingResume(true)
-    setErrors((prev) => ({ ...prev, resumeText: '' }))
+    setIsParsing(true)
+    fail('')
     try {
-      const data = await parseResume(token, file)
-      setResumeFile(file)
-      update('resumeText', data.text)
+      const { text } = await parseResume(token, file)
+      update('resumeText', text.slice(0, MAX_RESUME))
+      setFileName(file.name)
     } catch (err) {
-      setResumeFile(null)
-      setErrors((prev) => ({
-        ...prev,
-        resumeText: err instanceof BackendError ? err.message : 'Failed to parse file',
-      }))
+      fail(err instanceof BackendError ? err.message : 'We could not read that file. Check your connection and try again.')
     } finally {
-      setIsParsingResume(false)
+      setIsParsing(false)
     }
   }
 
-  function handleFileInputChange(e: ChangeEvent<HTMLInputElement>) {
+  function handleInputChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
-    if (file) handleResumeFile(file)
+    if (file) handleFile(file)
     e.target.value = ''
   }
 
-  function handleDrop(e: DragEvent<HTMLDivElement>) {
+  function handleDrop(e: DragEvent) {
     e.preventDefault()
     setIsDragging(false)
     const file = e.dataTransfer.files?.[0]
-    if (file) handleResumeFile(file)
+    if (file) handleFile(file)
   }
 
-  function removeResumeFile() {
-    setResumeFile(null)
-    update('resumeText', '')
-  }
-
-  function validateStep(): boolean {
-    const newErrors: Record<string, string> = {}
-    if (currentStep === 1) {
-      if (!formData.targetRole) newErrors.targetRole = 'Please select a role'
+  function validate(): boolean {
+    const found: Record<string, string> = {}
+    if (step === 1 && !form.targetRole.trim()) {
+      found.targetRole = isOtherRole ? 'Type the role you are aiming for' : 'Please select a role'
     }
-    if (currentStep === 2) {
-      if (formData.resumeText.trim().length < 100)
-        newErrors.resumeText = 'Please provide at least 100 characters'
+    if (step === 2) {
+      if (form.resumeText.trim().length < 100) found.resumeText = 'We need at least 100 characters of resume text to assess you'
+      const github = form.githubUrl.trim()
+      if (github && !/^((https?:\/\/)?(www\.)?github\.com\/|@)?[a-z\d][a-z\d-]*([/?#].*)?$/i.test(github)) {
+        found.githubUrl = 'Enter a link like https://github.com/yourusername'
+      }
+      if (form.portfolioUrl.trim() && !/^(https?:\/\/)?[^\s/]+\.[^\s/]+/i.test(form.portfolioUrl.trim())) {
+        found.portfolioUrl = 'Enter a link like https://yourportfolio.dev'
+      }
     }
-    setErrors(newErrors)
-    return Object.keys(newErrors).length === 0
+    setErrors(found)
+    return Object.keys(found).length === 0
   }
 
-  function goNext() {
-    if (!validateStep()) return
-    setDirection(1)
-    setCurrentStep((s) => Math.min(s + 1, 4))
-  }
-
-  function goBack() {
-    setDirection(-1)
-    setCurrentStep((s) => Math.max(s - 1, 1))
+  function go(delta: 1 | -1) {
+    if (delta === 1 && !validate()) return
+    setDirection(delta)
+    setStep((s) => s + delta)
   }
 
   async function handleSubmit() {
-    if (!validateStep() || !token) return
     setIsSubmitting(true)
+    setErrors({})
     try {
-      const { id } = await createAssessment(token, formData)
+      const { id } = await createAssessment(token, form)
+      writeDraft(userId, null)
       router.push(`/results/${id}`)
     } catch (err) {
-      setErrors({ submit: err instanceof BackendError ? err.message : 'Something went wrong. Please try again.' })
+      setErrors({ submit: err instanceof BackendError ? err.message : 'We could not reach the server. Your answers are saved, please try again.' })
       setIsSubmitting(false)
     }
   }
 
-  const progressPct = ((currentStep - 1) / 3) * 100
-
-  if (isAuthLoading || !token) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="flex gap-3 justify-center">
-          <div className="w-3 h-3 rounded-full bg-blue-400 dot-1" />
-          <div className="w-3 h-3 rounded-full bg-purple-400 dot-2" />
-          <div className="w-3 h-3 rounded-full bg-pink-400 dot-3" />
-        </div>
-      </div>
-    )
-  }
+  const showResumeText = !!form.resumeText || isPasting
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center px-4 py-16 relative">
-      {/* Background orbs */}
+    <div className="min-h-screen flex flex-col items-center justify-center px-4 pt-24 pb-16 relative">
       <div className="orb orb-blue" style={{ width: 400, height: 400, top: 0, left: 0, opacity: 0.08 }} />
       <div className="orb orb-purple" style={{ width: 350, height: 350, bottom: 0, right: 0, opacity: 0.08 }} />
 
       <div className="relative z-10 w-full max-w-2xl">
-        {/* Header */}
         <div className="text-center mb-10">
-          <h1 className="text-3xl md:text-4xl font-bold mb-2">
+          <h1 className="text-3xl md:text-4xl font-bold mb-3">
             <span className="gradient-text">Interview Readiness</span> Assessment
           </h1>
-          <p className="text-white/50">Answer a few quick questions for your personalized score</p>
+          <p className="text-white/60">
+            {earlier ? 'Your last answers are filled in. Update what has changed.' : 'Show us what you have. We check it, then interview you on it.'}
+          </p>
         </div>
 
-        {/* Progress bar */}
-        <div className="mb-8">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex gap-3">
-              {[1, 2, 3, 4].map((s) => (
-                <div
-                  key={s}
-                  className="flex items-center gap-1.5"
-                >
-                  <div
-                    className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold transition-all duration-500"
-                    style={{
-                      background: s <= currentStep
-                        ? 'linear-gradient(135deg, #6eb4ff, #a5b4fc)'
-                        : 'rgba(255,255,255,0.06)',
-                      color: s <= currentStep ? 'white' : 'rgba(255,255,255,0.3)',
-                      boxShadow: s === currentStep ? '0 0 16px rgba(165,180,252,0.6)' : 'none',
-                    }}
-                  >
-                    {s < currentStep ? <CheckCircle size={14} /> : s}
-                  </div>
-                  {s < 4 && (
-                    <div
-                      className="w-8 h-0.5 transition-all duration-500"
-                      style={{
-                        background: s < currentStep ? 'linear-gradient(90deg,#6eb4ff,#a5b4fc)' : 'rgba(255,255,255,0.08)',
-                      }}
-                    />
-                  )}
-                </div>
-              ))}
-            </div>
-            <div className="flex items-center gap-1.5 text-sm text-white/40">
-              <Clock size={14} />
-              {formatTime(elapsedTime)}
-            </div>
-          </div>
-          <div className="progress-bar">
-            <div className="progress-fill" style={{ width: `${progressPct}%` }} />
-          </div>
-          <div className="mt-2 text-right text-xs text-white/30">Step {currentStep} of 4</div>
-        </div>
+        {/* Progress */}
+        <ol className="flex gap-3 mb-6">
+          {STEPS.map((label, i) => (
+            <li key={label} className="flex-1" aria-current={step === i + 1 ? 'step' : undefined}>
+              <div className="progress-bar">
+                <div className="progress-fill" style={{ width: step > i ? '100%' : '0%' }} />
+              </div>
+              <div className={`mt-2 text-xs sm:text-sm font-medium flex items-center gap-1.5 ${step >= i + 1 ? 'text-white/80' : 'text-white/40'}`}>
+                {step > i + 1 && <CheckCircle size={13} className="text-green-400" />}
+                {label}
+              </div>
+            </li>
+          ))}
+        </ol>
 
-        {/* Form card */}
-        <div className="glass-strong rounded-3xl p-8 gradient-border overflow-hidden">
-          <AnimatePresence mode="wait" custom={direction}>
+        <div className="glass-strong rounded-3xl p-6 sm:p-8 gradient-border overflow-hidden">
+          <AnimatePresence mode="wait" custom={direction} initial={false}>
             <motion.div
-              key={currentStep}
+              key={step}
               custom={direction}
               variants={stepVariants}
               initial="enter"
               animate="center"
               exit="exit"
-              transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
+              transition={{ duration: 0.15, ease: [0.4, 0, 0.2, 1] }}
             >
-              {/* ── STEP 1: Profile ── */}
-              {currentStep === 1 && (
+              {step === 1 && (
                 <div className="space-y-6">
-                  <div>
-                    <h2 className="text-2xl font-bold text-white mb-1">
-                      {user ? `Hey ${user.name.split(' ')[0]}, let's set your goal` : 'Your Profile'}
-                    </h2>
-                    <p className="text-white/40 text-sm">Tell us about your career goals</p>
-                  </div>
+                  <StepHeading title={`Hey ${firstName}, what are you aiming for?`}>
+                    Everything is judged against this goal.
+                  </StepHeading>
 
-                  <div>
-                    <label className="block text-sm font-medium text-white/70 mb-2">
-                      <Briefcase size={14} className="inline mr-1.5" />
-                      Target Role
-                    </label>
+                  <Field id="role" label="Target role" icon={<Briefcase size={14} />} error={errors.targetRole}>
                     <select
+                      id="role"
                       className="input-field"
-                      value={formData.targetRole}
-                      onChange={(e) => update('targetRole', e.target.value)}
-                      style={{ background: 'rgba(255,255,255,0.04)', color: formData.targetRole ? 'white' : 'rgba(255,255,255,0.3)' }}
-                    >
-                      <option value="" disabled style={{ background: '#0d0d1f' }}>Select your target role</option>
-                      {ROLES.map((r) => (
-                        <option key={r} value={r} style={{ background: '#0d0d1f', color: 'white' }}>{r}</option>
-                      ))}
-                    </select>
-                    {errors.targetRole && <p className="text-red-400 text-xs mt-1">{errors.targetRole}</p>}
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-white/70 mb-3">Experience Level</label>
-                    <div className="grid grid-cols-2 gap-3">
-                      {EXPERIENCE_LEVELS.map((el) => (
-                        <button
-                          key={el.value}
-                          type="button"
-                          onClick={() => update('experienceLevel', el.value)}
-                          className="text-left p-4 rounded-2xl border transition-all duration-300"
-                          style={{
-                            background: formData.experienceLevel === el.value
-                              ? 'rgba(165,180,252,0.15)'
-                              : 'rgba(255,255,255,0.03)',
-                            borderColor: formData.experienceLevel === el.value
-                              ? 'rgba(165,180,252,0.5)'
-                              : 'rgba(255,255,255,0.08)',
-                            boxShadow: formData.experienceLevel === el.value
-                              ? '0 0 20px rgba(165,180,252,0.2)'
-                              : 'none',
-                          }}
-                        >
-                          <div className="font-semibold text-white text-sm">{el.label}</div>
-                          <div className="text-white/40 text-xs mt-0.5">{el.subtitle}</div>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-white/70 mb-2">
-                      Target Companies
-                      <span className="text-white/30 font-normal ml-2">(optional)</span>
-                    </label>
-                    <input
-                      type="text"
-                      className="input-field"
-                      placeholder="e.g. Google, Amazon, Startup..."
-                      value={formData.targetCompanies}
-                      onChange={(e) => update('targetCompanies', e.target.value)}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* ── STEP 2: Resume ── */}
-              {currentStep === 2 && (
-                <div className="space-y-6">
-                  <div>
-                    <h2 className="text-2xl font-bold text-white mb-1">Your Resume</h2>
-                    <p className="text-white/40 text-sm">Upload your resume in any common format</p>
-                  </div>
-
-                  <div
-                    className="p-4 rounded-2xl text-sm flex items-start gap-3"
-                    style={{ background: 'rgba(110,180,255,0.06)', border: '1px solid rgba(110,180,255,0.15)' }}
-                  >
-                    <span className="text-cyan-400 mt-0.5">💡</span>
-                    <p className="text-white/60">
-                      <strong className="text-white">Tip:</strong> PDF, Word (.doc/.docx), RTF, LaTeX (.tex), and plain text/Markdown are all supported. After upload, you can review and edit the extracted text before continuing.
-                    </p>
-                  </div>
-
-                  {!resumeFile && (
-                    <div
-                      onDragOver={(e) => { e.preventDefault(); setIsDragging(true) }}
-                      onDragLeave={() => setIsDragging(false)}
-                      onDrop={handleDrop}
-                      onClick={() => fileInputRef.current?.click()}
-                      className="rounded-2xl border-2 border-dashed p-10 text-center cursor-pointer transition-all duration-300"
-                      style={{
-                        borderColor: isDragging ? 'rgba(165,180,252,0.6)' : 'rgba(255,255,255,0.15)',
-                        background: isDragging ? 'rgba(165,180,252,0.08)' : 'rgba(255,255,255,0.02)',
+                      value={isOtherRole ? OTHER : form.targetRole}
+                      onChange={(e) => {
+                        const other = e.target.value === OTHER
+                        setIsOtherRole(other)
+                        update('targetRole', other ? '' : e.target.value)
                       }}
                     >
+                      <option value="" disabled>Select your target role</option>
+                      {[...ROLES, OTHER].map((r) => <option key={r} value={r}>{r}</option>)}
+                    </select>
+                    {isOtherRole && (
                       <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept={SUPPORTED_EXTENSIONS.join(',')}
-                        onChange={handleFileInputChange}
-                        className="hidden"
+                        type="text"
+                        aria-label="Your target role"
+                        className="input-field mt-3"
+                        maxLength={100}
+                        placeholder="e.g. Security Engineer"
+                        value={form.targetRole}
+                        onChange={(e) => update('targetRole', e.target.value)}
                       />
-                      {isParsingResume ? (
-                        <>
-                          <Loader2 size={28} className="mx-auto mb-3 text-white/50 animate-spin" />
-                          <p className="text-white/60 text-sm">Reading your resume...</p>
-                        </>
-                      ) : (
-                        <>
-                          <FileText size={28} className="mx-auto mb-3 text-white/40" />
-                          <p className="text-white/70 text-sm font-medium">Drag & drop your resume, or click to browse</p>
-                          <p className="text-white/30 text-xs mt-2">PDF, DOC, DOCX, RTF, TEX, TXT, MD &middot; up to 5MB</p>
-                        </>
-                      )}
-                    </div>
-                  )}
+                    )}
+                  </Field>
 
-                  {errors.resumeText && <p className="text-red-400 text-xs">{errors.resumeText}</p>}
-
-                  {resumeFile && (
-                    <div className="space-y-3">
-                      <div
-                        className="flex items-center justify-between p-3 rounded-xl"
-                        style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}
-                      >
-                        <div className="flex items-center gap-2 text-sm text-white/70">
-                          <FileText size={16} className="text-cyan-400" />
-                          {resumeFile.name}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={removeResumeFile}
-                          className="text-xs text-white/40 hover:text-white/70 transition-colors"
-                        >
-                          Remove
-                        </button>
-                      </div>
-
-                      <div>
-                        <label className="block text-sm font-medium text-white/70 mb-2">
-                          Extracted Text
-                          <span className="text-white/30 font-normal ml-2">(edit if anything looks off)</span>
-                        </label>
-                        <textarea
-                          className="input-field resize-none"
-                          rows={12}
-                          value={formData.resumeText}
-                          onChange={(e) => update('resumeText', e.target.value)}
-                          style={{ fontFamily: 'inherit', lineHeight: 1.6 }}
-                        />
-                        <div className="flex justify-end mt-2">
-                          <span
-                            className="text-xs"
+                  <fieldset>
+                    <legend className="block text-sm font-medium text-white/70 mb-3">Experience level</legend>
+                    <div className="grid grid-cols-2 gap-3">
+                      {EXPERIENCE_LEVELS.map((el) => {
+                        const active = form.experienceLevel === el.value
+                        return (
+                          <button
+                            key={el.value}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => update('experienceLevel', el.value)}
+                            className="text-left p-4 rounded-2xl border transition-colors duration-200"
                             style={{
-                              color: formData.resumeText.length < 100
-                                ? 'rgba(249,115,22,0.8)'
-                                : 'rgba(255,255,255,0.3)'
+                              background: active ? 'rgba(165,180,252,0.15)' : 'rgba(255,255,255,0.03)',
+                              borderColor: active ? 'rgba(165,180,252,0.5)' : 'rgba(255,255,255,0.08)',
                             }}
                           >
-                            {formData.resumeText.length} chars {formData.resumeText.length < 100 && `(min 100)`}
-                          </span>
-                        </div>
-                      </div>
+                            <div className="font-semibold text-white text-sm">{el.label}</div>
+                            <div className="text-white/50 text-xs mt-0.5">{el.subtitle}</div>
+                          </button>
+                        )
+                      })}
                     </div>
-                  )}
+                  </fieldset>
+
+                  <Field
+                    id="job"
+                    label="Job post"
+                    icon={<ClipboardList size={14} />}
+                    hint="Optional, but worth it: we check you against each requirement."
+                  >
+                    <textarea
+                      id="job"
+                      className="input-field resize-y"
+                      rows={5}
+                      maxLength={MAX_JOB}
+                      placeholder="Paste the full job description here"
+                      value={form.jobDescription}
+                      onChange={(e) => update('jobDescription', e.target.value)}
+                    />
+                  </Field>
+
+                  <Field id="companies" label="Target companies" hint="Optional">
+                    <input
+                      id="companies"
+                      type="text"
+                      className="input-field"
+                      maxLength={300}
+                      placeholder="e.g. Google, Razorpay, early startups"
+                      value={form.targetCompanies}
+                      onChange={(e) => update('targetCompanies', e.target.value)}
+                    />
+                  </Field>
                 </div>
               )}
 
-              {/* ── STEP 3: Technical Skills ── */}
-              {currentStep === 3 && (
+              {step === 2 && (
                 <div className="space-y-6">
+                  <StepHeading title="Your evidence">
+                    Scores come from what these show, so more proof means a firmer result.
+                  </StepHeading>
+
                   <div>
-                    <h2 className="text-2xl font-bold text-white mb-1">Technical Skills</h2>
-                    <p className="text-white/40 text-sm">Rate yourself honestly - AI will calibrate the scores</p>
+                    <div className="flex items-center justify-between mb-2">
+                      <label htmlFor="resume" className="text-sm font-medium text-white/70">
+                        <FileText size={14} className="inline mr-1.5" />
+                        Resume
+                      </label>
+                      {showResumeText && (
+                        <button
+                          type="button"
+                          onClick={() => fileInput.current?.click()}
+                          disabled={isParsing}
+                          className="text-xs font-medium text-[#a5b4fc] hover:text-white transition-colors"
+                        >
+                          {isParsing ? 'Reading...' : 'Upload a different file'}
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      ref={fileInput}
+                      type="file"
+                      accept={SUPPORTED_EXTENSIONS.join(',')}
+                      onChange={handleInputChange}
+                      className="hidden"
+                    />
+
+                    {showResumeText ? (
+                      <>
+                        <textarea
+                          id="resume"
+                          className="input-field resize-y"
+                          rows={10}
+                          maxLength={MAX_RESUME}
+                          placeholder="Paste your resume text here"
+                          value={form.resumeText}
+                          onChange={(e) => update('resumeText', e.target.value)}
+                          style={{ lineHeight: 1.6 }}
+                        />
+                        <p className="text-white/50 text-xs mt-2">
+                          {fileName ? `Read from ${fileName}. Fix anything that looks off.` : 'Check that this is complete before you continue.'}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onDragOver={(e) => { e.preventDefault(); setIsDragging(true) }}
+                          onDragLeave={() => setIsDragging(false)}
+                          onDrop={handleDrop}
+                          onClick={() => fileInput.current?.click()}
+                          disabled={isParsing}
+                          className="w-full rounded-2xl border-2 border-dashed p-9 text-center transition-colors duration-200"
+                          style={{
+                            borderColor: isDragging ? 'rgba(165,180,252,0.6)' : 'rgba(255,255,255,0.18)',
+                            background: isDragging ? 'rgba(165,180,252,0.08)' : 'rgba(255,255,255,0.02)',
+                          }}
+                        >
+                          {isParsing
+                            ? <Loader2 size={28} className="mx-auto mb-3 text-white/50 animate-spin" />
+                            : <FileText size={28} className="mx-auto mb-3 text-white/50" />}
+                          <span className="block text-white/80 text-sm font-medium">
+                            {isParsing ? 'Reading your resume...' : 'Drop your resume here, or click to browse'}
+                          </span>
+                          <span className="block text-white/50 text-xs mt-2">PDF, DOC, DOCX, RTF, TEX, TXT or MD, up to 5MB</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsPasting(true)}
+                          className="mt-3 text-xs font-medium text-[#a5b4fc] hover:text-white transition-colors"
+                        >
+                          Paste the text instead
+                        </button>
+                      </>
+                    )}
+                    <FieldError>{errors.resumeText}</FieldError>
                   </div>
 
-                  <div className="space-y-5">
-                    {SKILLS.map(({ key, label, icon }) => {
-                      const val = formData.skills[key]
-                      const skillColor = getSkillColor(val)
-                      const skillLabel = getSkillLabel(val)
-                      const fillPct = ((val - 1) / 9) * 100
+                  <Field
+                    id="github"
+                    label="GitHub profile"
+                    icon={<GitBranch size={14} />}
+                    hint="Optional. We read your strongest repositories and their READMEs."
+                    error={errors.githubUrl}
+                  >
+                    <input
+                      id="github"
+                      type="text"
+                      inputMode="url"
+                      className="input-field"
+                      maxLength={300}
+                      placeholder="https://github.com/yourusername"
+                      value={form.githubUrl}
+                      onChange={(e) => update('githubUrl', e.target.value)}
+                    />
+                  </Field>
 
+                  <Field
+                    id="portfolio"
+                    label="Portfolio website"
+                    icon={<Globe size={14} />}
+                    hint="Optional. We read the page you link to."
+                    error={errors.portfolioUrl}
+                  >
+                    <input
+                      id="portfolio"
+                      type="text"
+                      inputMode="url"
+                      className="input-field"
+                      maxLength={300}
+                      placeholder="https://yourportfolio.dev"
+                      value={form.portfolioUrl}
+                      onChange={(e) => update('portfolioUrl', e.target.value)}
+                    />
+                  </Field>
+                </div>
+              )}
+
+              {step === 3 && (
+                <div className="space-y-6">
+                  <StepHeading title="How do you rate yourself?">
+                    This does not change your score. We compare it with your evidence to show where you oversell or undersell yourself.
+                  </StepHeading>
+
+                  <div className="space-y-6">
+                    {SKILLS.map(({ key, label, icon: Icon }) => {
+                      const value = form.skills[key]
+                      const tone = skillTone(value)
                       return (
-                        <div key={key} className="space-y-2">
-                          <div className="flex items-center justify-between">
-                            <label className="text-sm font-medium text-white/80 flex items-center gap-2">
-                              <span>{icon}</span>
+                        <div key={key}>
+                          <div className="flex items-center justify-between gap-3 mb-3">
+                            <label htmlFor={key} className="text-sm font-medium text-white/80 flex items-center gap-2">
+                              <Icon size={16} className="text-white/50 flex-shrink-0" />
                               {label}
                             </label>
-                            <div className="flex items-center gap-2">
-                              <span
-                                className="text-xs font-semibold px-2.5 py-0.5 rounded-full"
-                                style={{
-                                  background: `${skillColor}18`,
-                                  color: skillColor,
-                                  border: `1px solid ${skillColor}33`,
-                                }}
-                              >
-                                {skillLabel}
-                              </span>
-                              <span
-                                className="text-base font-bold w-6 text-center"
-                                style={{ color: skillColor }}
-                              >
-                                {val}
-                              </span>
-                            </div>
+                            <span className="text-sm font-semibold whitespace-nowrap" style={{ color: tone.color }}>
+                              {tone.label} <span className="text-base font-bold tabular-nums">{value}</span>
+                            </span>
                           </div>
-                          <div className="relative">
-                            <div className="progress-bar mb-1" style={{ height: 4 }}>
-                              <div
-                                className="h-full rounded-full transition-all duration-200"
-                                style={{
-                                  width: `${fillPct}%`,
-                                  background: `linear-gradient(90deg, ${skillColor}88, ${skillColor})`,
-                                  boxShadow: `0 0 8px ${skillColor}66`,
-                                }}
-                              />
-                            </div>
-                            <input
-                              type="range"
-                              min={1}
-                              max={10}
-                              step={1}
-                              value={val}
-                              onChange={(e) => updateSkill(key, Number(e.target.value))}
-                              className="absolute inset-0 w-full opacity-0 cursor-pointer"
-                              style={{ height: '100%' }}
-                            />
-                          </div>
-                          <div className="flex justify-between text-xs text-white/25">
-                            <span>1 - Beginner</span>
-                            <span>10 - Expert</span>
-                          </div>
+                          <input
+                            id={key}
+                            type="range"
+                            min={1}
+                            max={10}
+                            value={value}
+                            aria-valuetext={`${value} out of 10, ${tone.label}`}
+                            onChange={(e) => update('skills', { ...form.skills, [key]: Number(e.target.value) })}
+                            className="w-full block"
+                            style={{
+                              background: `linear-gradient(90deg, ${tone.color} ${((value - 1) / 9) * 100}%, rgba(255,255,255,0.1) 0)`,
+                            }}
+                          />
                         </div>
                       )
                     })}
                   </div>
-                </div>
-              )}
-
-              {/* ── STEP 4: Portfolio & Communication ── */}
-              {currentStep === 4 && (
-                <div className="space-y-6">
-                  <div>
-                    <h2 className="text-2xl font-bold text-white mb-1">Portfolio & Communication</h2>
-                    <p className="text-white/40 text-sm">Last step - your online presence and soft skills</p>
-                  </div>
-
-                  <div className="space-y-4">
-                    <div>
-                      <label className="block text-sm font-medium text-white/70 mb-2">
-                        <GitBranch size={14} className="inline mr-1.5" />
-                        GitHub URL
-                        <span className="text-white/30 font-normal ml-2">(optional)</span>
-                      </label>
-                      <input
-                        type="url"
-                        className="input-field"
-                        placeholder="https://github.com/yourusername"
-                        value={formData.githubUrl}
-                        onChange={(e) => update('githubUrl', e.target.value)}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-medium text-white/70 mb-2">
-                        <Link2 size={14} className="inline mr-1.5" />
-                        LinkedIn URL
-                        <span className="text-white/30 font-normal ml-2">(optional)</span>
-                      </label>
-                      <input
-                        type="url"
-                        className="input-field"
-                        placeholder="https://linkedin.com/in/yourprofile"
-                        value={formData.linkedinUrl}
-                        onChange={(e) => update('linkedinUrl', e.target.value)}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-medium text-white/70 mb-2">
-                        <Globe size={14} className="inline mr-1.5" />
-                        Portfolio Website
-                        <span className="text-white/30 font-normal ml-2">(optional)</span>
-                      </label>
-                      <input
-                        type="url"
-                        className="input-field"
-                        placeholder="https://yourportfolio.dev"
-                        value={formData.portfolioUrl}
-                        onChange={(e) => update('portfolioUrl', e.target.value)}
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-white/70 mb-3">
-                      <MessageSquare size={14} className="inline mr-1.5" />
-                      Communication Self-Rating
-                    </label>
-                    <div className="grid grid-cols-5 gap-2">
-                      {COMMUNICATION_LEVELS.map(({ rating, label, emoji }) => (
-                        <button
-                          key={rating}
-                          type="button"
-                          onClick={() => update('communicationRating', rating)}
-                          className="flex flex-col items-center gap-1.5 py-3 px-1 rounded-2xl border transition-all duration-300"
-                          style={{
-                            background: formData.communicationRating === rating
-                              ? 'rgba(165,180,252,0.2)'
-                              : 'rgba(255,255,255,0.03)',
-                            borderColor: formData.communicationRating === rating
-                              ? 'rgba(165,180,252,0.6)'
-                              : 'rgba(255,255,255,0.08)',
-                            transform: formData.communicationRating === rating ? 'scale(1.05)' : 'scale(1)',
-                          }}
-                        >
-                          <span className="text-2xl">{emoji}</span>
-                          <span className="text-xs text-white/60 text-center leading-tight">{label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <label className="flex items-start gap-3 cursor-pointer group">
-                    <div className="relative mt-0.5">
-                      <input
-                        type="checkbox"
-                        className="sr-only"
-                        checked={formData.hasProjects}
-                        onChange={(e) => update('hasProjects', e.target.checked)}
-                      />
-                      <div
-                        className="w-5 h-5 rounded-md border-2 flex items-center justify-center transition-all duration-300"
-                        style={{
-                          background: formData.hasProjects ? 'linear-gradient(135deg,#6eb4ff,#a5b4fc)' : 'transparent',
-                          borderColor: formData.hasProjects ? '#a5b4fc' : 'rgba(255,255,255,0.2)',
-                        }}
-                      >
-                        {formData.hasProjects && <CheckCircle size={12} className="text-white" />}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-white/80 text-sm font-medium group-hover:text-white transition-colors">
-                        I have significant projects to showcase
-                      </div>
-                      <div className="text-white/40 text-xs mt-0.5">
-                        Side projects, open source contributions, or substantial work projects
-                      </div>
-                    </div>
-                  </label>
 
                   {errors.submit && (
-                    <div className="p-4 rounded-xl text-red-400 text-sm" style={{ background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.2)' }}>
+                    <div role="alert" className="p-4 rounded-xl text-red-300 text-sm" style={{ background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.25)' }}>
                       {errors.submit}
                     </div>
                   )}
@@ -682,74 +534,85 @@ export default function AssessmentForm() {
           </AnimatePresence>
         </div>
 
-        {/* Navigation */}
         <div className="flex items-center justify-between mt-6">
-          <button
-            type="button"
-            onClick={goBack}
-            disabled={currentStep === 1}
-            className="flex items-center gap-2 px-6 py-3 rounded-full border border-white/10 text-white/60 hover:text-white hover:border-white/20 transition-all duration-300 font-medium disabled:opacity-30 disabled:cursor-not-allowed"
-          >
-            <ChevronLeft size={18} />
-            Back
-          </button>
+          {step > 1 ? (
+            <button type="button" onClick={() => go(-1)} className="btn-ghost flex items-center gap-2" style={{ padding: '0.75rem 1.5rem' }}>
+              <ChevronLeft size={18} />
+              Back
+            </button>
+          ) : <span />}
 
-          {currentStep < 4 ? (
-            <button
-              type="button"
-              onClick={goNext}
-              className="btn-primary flex items-center gap-2"
-            >
+          {step < STEPS.length ? (
+            <button type="button" onClick={() => go(1)} disabled={isParsing} className="btn-primary flex items-center gap-2 disabled:opacity-60">
               Continue
               <ChevronRight size={18} />
             </button>
           ) : (
-            <button
-              type="button"
-              onClick={handleSubmit}
-              disabled={isSubmitting}
-              className="btn-primary flex items-center gap-3 disabled:opacity-70 disabled:cursor-not-allowed"
-            >
-              {isSubmitting ? (
-                <>
-                  <Loader2 size={18} className="animate-spin" />
-                  Analyzing...
-                </>
-              ) : (
-                <>
-                  Get My Score
-                  <Brain size={18} />
-                </>
-              )}
+            <button type="button" onClick={handleSubmit} disabled={isSubmitting} className="btn-primary flex items-center gap-2 disabled:opacity-60">
+              Assess me
+              <Brain size={18} />
             </button>
           )}
         </div>
-
-        {/* Loading overlay */}
-        <AnimatePresence>
-          {isSubmitting && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 z-50 flex flex-col items-center justify-center"
-              style={{ background: 'rgba(5,5,15,0.92)', backdropFilter: 'blur(12px)' }}
-            >
-              <div className="orb orb-purple" style={{ width: 400, height: 400, top: '50%', left: '50%', transform: 'translate(-50%,-50%)' }} />
-              <div className="relative z-10 text-center">
-                <div className="text-5xl mb-6 animate-spin inline-block">⚡</div>
-                <h3 className="text-2xl font-bold text-white mb-2">Analyzing Your Profile</h3>
-                <p className="text-white/50 mb-8">AI is evaluating your readiness...</p>
-                <div className="flex gap-3 justify-center">
-                  <div className="w-3 h-3 rounded-full bg-cyan-400 dot-1" />
-                  <div className="w-3 h-3 rounded-full bg-purple-400 dot-2" />
-                  <div className="w-3 h-3 rounded-full bg-pink-400 dot-3" />
-                </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
       </div>
+
+      <AnimatePresence>
+        {isSubmitting && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            role="status"
+            className="fixed inset-0 z-[60] flex flex-col items-center justify-center px-6"
+            style={{ background: 'rgba(5,5,15,0.92)', backdropFilter: 'blur(12px)' }}
+          >
+            <h2 className="text-2xl font-bold text-white mb-6">Checking your evidence</h2>
+            <ul className="space-y-3 mb-10 text-white/60 text-sm">
+              <li>Reading your resume</li>
+              {form.githubUrl.trim() && <li>Reading your strongest GitHub projects</li>}
+              {form.portfolioUrl.trim() && <li>Reading your portfolio site</li>}
+              {form.jobDescription.trim() && <li>Comparing you with each job requirement</li>}
+              <li>Confirming every quote against your own words</li>
+            </ul>
+            <Dots />
+            <p className="text-white/50 text-xs mt-8">Usually under 20 seconds</p>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
+function StepHeading({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div>
+      <h2 className="text-2xl font-bold text-white mb-2">{title}</h2>
+      <p className="text-white/60 text-sm leading-relaxed">{children}</p>
+    </div>
+  )
+}
+
+function FieldError({ children }: { children?: string }) {
+  return children ? <p role="alert" className="text-red-400 text-xs mt-2">{children}</p> : null
+}
+
+function Field({ id, label, icon, hint, error, children }: {
+  id: string
+  label: string
+  icon?: ReactNode
+  hint?: string
+  error?: string
+  children: ReactNode
+}) {
+  return (
+    <div>
+      <label htmlFor={id} className="flex items-center gap-1.5 text-sm font-medium text-white/70 mb-2">
+        {icon}
+        {label}
+      </label>
+      {children}
+      {hint && <p className="text-white/50 text-xs mt-2">{hint}</p>}
+      <FieldError>{error}</FieldError>
     </div>
   )
 }

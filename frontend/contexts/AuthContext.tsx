@@ -1,7 +1,7 @@
 'use client'
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import { signup as apiSignup, login as apiLogin, fetchMe, type AuthUser } from '../lib/backend'
+import { signup as apiSignup, login as apiLogin, fetchMe, retryWhileWaking, BackendError, type AuthUser } from '../lib/backend'
 
 const TOKEN_STORAGE_KEY = 'ai-careerforge.token'
 
@@ -20,24 +20,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [token, setToken] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [isWaking, setIsWaking] = useState(false)
 
   useEffect(() => {
     const stored = localStorage.getItem(TOKEN_STORAGE_KEY)
+    let cancelled = false
 
-    // State is only set from promise callbacks, never synchronously in the
-    // effect body, which avoids a cascading extra render on first load.
-    const restoring = stored
-      ? fetchMe(stored).then(({ user }) => {
-          setToken(stored)
-          setUser(user)
-        })
-      : Promise.resolve()
+    async function restore() {
+      try {
+        if (!stored) return
+        const { user } = await retryWhileWaking(() => fetchMe(stored), () => { if (!cancelled) setIsWaking(true) })
+        if (cancelled) return
+        setToken(stored)
+        setUser(user)
+      } catch (error) {
+        // Only a rejected token ends the session, never a network problem.
+        if (error instanceof BackendError && error.status === 401) localStorage.removeItem(TOKEN_STORAGE_KEY)
+      } finally {
+        if (!cancelled) {
+          setIsWaking(false)
+          setIsLoading(false)
+        }
+      }
+    }
 
-    restoring
-      .catch(() => {
-        localStorage.removeItem(TOKEN_STORAGE_KEY)
-      })
-      .finally(() => setIsLoading(false))
+    restore()
+    return () => { cancelled = true }
   }, [])
 
   function persistSession(nextToken: string, nextUser: AuthUser) {
@@ -65,6 +73,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider value={{ user, token, isLoading, signup, login, logout }}>
       {children}
+      {isWaking && (
+        <p role="status" className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[70] w-max max-w-[90vw] rounded-2xl px-5 py-3 text-sm text-white/80 text-center" style={{ background: '#12141f', border: '1px solid rgba(255,255,255,0.12)' }}>
+          Waking up the server. This can take up to a minute.
+        </p>
+      )}
     </AuthContext.Provider>
   )
 }

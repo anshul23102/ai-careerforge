@@ -56,5 +56,21 @@ export function createApp(): Express {
     next(err)
   })
 
+  // Last resort. Keeps every failure in the JSON shape clients expect and never
+  // sends a stack trace. Client mistakes (bad JSON, oversized body) carry a 4xx.
+  app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) {
+      next(err)
+      return
+    }
+    const status = (err as { status?: number } | null)?.status
+    if (status && status >= 400 && status < 500) {
+      res.status(status).json({ error: status === 413 ? 'That request is too large.' : 'Invalid request.' })
+      return
+    }
+    console.error('Unhandled error:', err)
+    res.status(500).json({ error: 'Something went wrong. Please try again.' })
+  })
+
   return app
 }

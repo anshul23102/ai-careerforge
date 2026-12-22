@@ -9,25 +9,44 @@ import { createApp } from '../app'
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret'
 process.env.GROQ_API_KEY = process.env.GROQ_API_KEY || 'test-key'
 
-const validAnalysis = {
-  overall_score: 60, level: 'Intermediate',
-  dimensions: { technical: 60, resume: 60, communication: 60, portfolio: 60 },
-  strengths: ['Good fundamentals'],
+const analysisReply = {
+  scores: { technical: 60, resume: 60, public_work: null },
+  notes: { technical: 'Solid basics.', resume: 'Clear.', public_work: null },
+  strengths: [{ point: 'Good fundamentals', quote: 'Built things with React', source: 'resume' }],
+  skills_check: [{ skill: 'dsa', evidence: 'none', note: 'Not shown.' }],
+  job_requirements: null,
   improvements: [{ area: 'DSA', suggestion: 'Practice more', priority: 'High' }],
   action_plan: [{ timeframe: 'This Week', tasks: ['Solve problems'] }],
   summary: 'Solid candidate.',
-  hireability: 'Ready for mid-level roles.',
+  verdict: 'Ready for mid-level roles.',
+}
+const questionsReply = {
+  questions: ['project', 'project', 'technical', 'gap', 'behavioral'].map((kind, i) => ({
+    kind, topic: 'Topic', question: `Question ${i + 1}?`, why: 'Because.', look_for: ['SECRET MARKING GUIDE'],
+  })),
+}
+const gradesReply = {
+  grades: ['q1', 'q2', 'q3', 'q4', 'q5'].map((id) => ({
+    id, substance: 10, clarity: 8, specificity: 8, went_well: 'Good.', to_improve: 'More.', stronger_answer: 'Better.',
+  })),
 }
 
+const { groqCreate } = vi.hoisted(() => ({ groqCreate: vi.fn() }))
 vi.mock('groq-sdk', () => ({
   default: class MockGroq {
-    chat = {
-      completions: {
-        create: vi.fn().mockResolvedValue({ choices: [{ message: { content: JSON.stringify(validAnalysis) } }] }),
-      },
-    }
+    chat = { completions: { create: groqCreate } }
   },
 }))
+
+// Answers with whichever reply matches the request the app sent.
+function replyNormally() {
+  groqCreate.mockReset()
+  groqCreate.mockImplementation(async ({ messages }: { messages: { content: string }[] }) => {
+    const system = messages[0].content
+    const reply = system.includes('grading written answers') ? gradesReply : system.includes('preparing a realistic interview') ? questionsReply : analysisReply
+    return { choices: [{ message: { content: JSON.stringify(reply) } }] }
+  })
+}
 
 vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 404, json: async () => ({}), text: async () => '' }))
 
@@ -47,6 +66,7 @@ afterAll(async () => {
 })
 
 beforeEach(async () => {
+  replyNormally()
   const AssessmentModel = mongoose.models.Assessment
   await UserModel.deleteMany({})
   if (AssessmentModel) await AssessmentModel.deleteMany({})
@@ -323,5 +343,149 @@ describe('GET /assessments/:id/public', () => {
   it('returns 404 for a nonexistent id', async () => {
     const response = await request(app).get('/assessments/000000000000000000000000/public')
     expect(response.status).toBe(404)
+  })
+})
+
+describe('assessment input', () => {
+  it('works without the retired communication and projects fields', async () => {
+    const { communicationRating: _c, hasProjects: _h, ...rest } = validPayload
+    const response = await request(app).post('/assessments').set('Authorization', `Bearer ${token}`).send(rest)
+    expect(response.status).toBe(201)
+    expect(response.body.result.dimensions.communication).toBeNull()
+  })
+
+  it('answers 503 with a clear message when the AI service is rate limited', async () => {
+    groqCreate.mockReset()
+    groqCreate.mockRejectedValue(Object.assign(new Error('secret detail'), { status: 429 }))
+    const response = await request(app).post('/assessments').set('Authorization', `Bearer ${token}`).send(validPayload)
+    expect(response.status).toBe(503)
+    expect(response.body.error).toContain('busy')
+    expect(response.body.error).not.toContain('secret')
+  })
+
+  it('returns JSON, not a stack trace, for a malformed body', async () => {
+    const response = await request(app).post('/assessments').set('Authorization', `Bearer ${token}`).set('Content-Type', 'application/json').send('{oops')
+    expect(response.status).toBe(400)
+    expect(response.body).toEqual({ error: 'Invalid request.' })
+  })
+})
+
+describe('practice interview', () => {
+  const auth = () => ({ Authorization: `Bearer ${token}` })
+  const create = async () => (await request(app).post('/assessments').set(auth()).send(validPayload)).body.id as string
+  const start = (id: string) => request(app).post(`/assessments/${id}/interview`).set(auth())
+  const submit = (id: string, roundId: string, answers: { questionId: string; answer: string }[]) =>
+    request(app).post(`/assessments/${id}/interview/answers`).set(auth()).send({ roundId, answers })
+
+  it('creates five questions without revealing the marking guide', async () => {
+    const id = await create()
+    const response = await start(id)
+    expect(response.status).toBe(201)
+    expect(response.body.interview.questions).toHaveLength(5)
+    const detail = await request(app).get(`/assessments/${id}`).set(auth())
+    expect(JSON.stringify([response.body, detail.body])).not.toContain('SECRET')
+  })
+
+  it('returns the same open round on refresh without another model call', async () => {
+    const id = await create()
+    const first = await start(id)
+    const calls = groqCreate.mock.calls.length
+    const second = await start(id)
+    expect(second.body.interview.id).toBe(first.body.interview.id)
+    expect(groqCreate.mock.calls.length).toBe(calls)
+  })
+
+  it('gives two tabs that start together the same round', async () => {
+    const id = await create()
+    const [a, b] = await Promise.all([start(id), start(id)])
+    expect(a.body.interview.id).toBe(b.body.interview.id)
+  })
+
+  it('grades answers, counts skipped ones as zero and updates the score', async () => {
+    const id = await create()
+    const { interview } = (await start(id)).body
+    const response = await submit(id, interview.id, [{ questionId: 'q1', answer: 'A real answer.' }, { questionId: 'q2', answer: '   ' }])
+
+    expect(response.status).toBe(200)
+    // One of four technical questions answered (10/10), one of five overall (8/10)
+    expect(response.body.interview.scores).toEqual({ technical: 25, communication: 16 })
+    // The marking guide becomes study material once the round is over
+    expect(response.body.interview.questions[0].covers.join()).toContain('SECRET')
+    expect(response.body.result.dimensions).toMatchObject({ technical: 39, communication: 16 })
+
+    const detail = await request(app).get(`/assessments/${id}`).set(auth())
+    expect(detail.body.result).toEqual(response.body.result)
+    expect(detail.body.interviewHistory).toHaveLength(1)
+    const list = await request(app).get('/assessments').set(auth())
+    expect(list.body.assessments[0].interviewed).toBe(true)
+  })
+
+  it('refuses a second submission of the same round', async () => {
+    const id = await create()
+    const { interview } = (await start(id)).body
+    const answers = [{ questionId: 'q1', answer: 'A real answer.' }]
+    const both = await Promise.all([submit(id, interview.id, answers), submit(id, interview.id, answers)])
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409])
+    const detail = await request(app).get(`/assessments/${id}`).set(auth())
+    expect(detail.body.interviewHistory).toHaveLength(1)
+  })
+
+  it('starts a fresh round afterwards and tells the model what was already asked', async () => {
+    const id = await create()
+    const first = (await start(id)).body.interview
+    await submit(id, first.id, [{ questionId: 'q1', answer: 'A real answer.' }])
+    const second = await start(id)
+    expect(second.body.interview.id).not.toBe(first.id)
+    expect(groqCreate.mock.calls.at(-1)![0].messages[1].content).toContain('- Question 1?')
+  })
+
+  it('rejects a blank interview without calling the model', async () => {
+    const id = await create()
+    const { interview } = (await start(id)).body
+    const calls = groqCreate.mock.calls.length
+    expect((await submit(id, interview.id, [{ questionId: 'q1', answer: ' ' }])).status).toBe(400)
+    expect(groqCreate.mock.calls.length).toBe(calls)
+  })
+
+  it('is closed to other users and to anonymous requests', async () => {
+    const id = await create()
+    const { interview } = (await start(id)).body
+    const eve = await UserModel.create({ name: 'Eve', email: 'eve-int@example.com', passwordHash: 'hash' })
+    const eveAuth = { Authorization: `Bearer ${signToken(String(eve._id), eve.tokenVersion)}` }
+    const body = { roundId: interview.id, answers: [{ questionId: 'q1', answer: 'x' }] }
+    expect((await request(app).post(`/assessments/${id}/interview`).set(eveAuth)).status).toBe(404)
+    expect((await request(app).post(`/assessments/${id}/interview/answers`).set(eveAuth).send(body)).status).toBe(404)
+    expect((await request(app).post(`/assessments/${id}/interview`)).status).toBe(401)
+    expect((await request(app).post('/assessments/bad-id/interview')).status).toBe(401)
+  })
+
+  it('works on an assessment stored before this version', async () => {
+    const id = await create()
+    await mongoose.models.Assessment.updateOne({ _id: id }, {
+      $unset: { profileTechnical: 1, askedQuestions: 1, interviewHistory: 1, githubSummary: 1, jobDescription: 1 },
+      $set: { result: {
+        overall_score: 60, level: 'Intermediate', dimensions: { technical: 60, resume: 60, communication: 60, portfolio: 60 },
+        strengths: ['Old'], improvements: [], action_plan: [], summary: 'Old.', hireability: 'Old.',
+      } },
+    })
+    const { interview } = (await start(id)).body
+    const response = await submit(id, interview.id, [{ questionId: 'q1', answer: 'A real answer.' }])
+    expect(response.status).toBe(200)
+    expect(response.body.result.dimensions.technical).toBe(39)
+  })
+})
+
+describe('PATCH /assessments/:id/tasks', () => {
+  it('remembers ticked tasks for the owner only', async () => {
+    const id = (await request(app).post('/assessments').set('Authorization', `Bearer ${token}`).send(validPayload)).body.id
+    const patch = (body: object, t = token) => request(app).patch(`/assessments/${id}/tasks`).set('Authorization', `Bearer ${t}`).send(body)
+
+    expect((await patch({ completedTasks: ['0-0', '0-0', '1-2'] })).body.completedTasks).toEqual(['0-0', '1-2'])
+    const detail = await request(app).get(`/assessments/${id}`).set('Authorization', `Bearer ${token}`)
+    expect(detail.body.completedTasks).toEqual(['0-0', '1-2'])
+    expect((await patch({ completedTasks: ['<script>'] })).status).toBe(400)
+
+    const eve = await UserModel.create({ name: 'Eve', email: 'eve-task@example.com', passwordHash: 'hash' })
+    expect((await patch({ completedTasks: [] }, signToken(String(eve._id), eve.tokenVersion))).status).toBe(404)
   })
 })

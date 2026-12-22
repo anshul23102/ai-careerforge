@@ -363,3 +363,23 @@ input[type='range']::-moz-range-thumb {
   background: rgba(110,180,255,0.08);
   color: rgba(165,180,252,0.9);
 }
+
+/* ── Select options follow the dark theme ── */
+select.input-field option { background: #12141f; color: #f4f6ff; }
+
+/* ── Keyboard focus ── */
+:is(a, button, summary, input[type='range'], input[type='checkbox']):focus-visible {
+  outline: 2px solid #a5b4fc;
+  outline-offset: 3px;
+}
+
+/* ── Respect reduced motion ── */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

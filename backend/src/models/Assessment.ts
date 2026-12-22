@@ -4,7 +4,12 @@ const assessmentSchema = new Schema({
   userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   targetRole: { type: String, required: true },
   experienceLevel: { type: String, required: true },
+  targetCompanies: { type: String, default: '' },
+  jobDescription: { type: String, default: '' },
   resumeText: { type: String, required: true },
+  // Kept so the practice interview can ask about real projects without
+  // fetching the profile again.
+  githubSummary: { type: String, default: '' },
   skills: {
     dsa: { type: Number, required: true },
     systemDesign: { type: Number, required: true },
@@ -27,6 +32,16 @@ const assessmentSchema = new Schema({
     attempts: { type: Number },
     latencyMs: { type: Number },
   },
+  // The technical score before any interview. See applyInterview.
+  profileTechnical: { type: Number },
+  // Current practice round (StoredRound), plus what earlier rounds covered.
+  interview: { type: Schema.Types.Mixed },
+  askedQuestions: { type: [String], default: [] },
+  interviewHistory: {
+    type: [{ _id: false, completedAt: String, technical: Number, communication: Number }],
+    default: [],
+  },
+  completedTasks: { type: [String], default: [] },
   isPublic: { type: Boolean, default: false },
   createdAt: { type: Date, default: Date.now },
 })
