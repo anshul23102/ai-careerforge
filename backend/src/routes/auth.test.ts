@@ -330,3 +330,17 @@ describe('DELETE /auth/me', () => {
     expect(me.status).toBe(401)
   })
 })
+
+describe('signup edge cases', () => {
+  const signup = (body: object) => request(app).post('/auth/signup').send({ name: 'Ada', email: 'edge@example.com', password: 'supersecret', ...body })
+
+  it.each([{ email: 'not-an-email' }, { email: 'a b@example.com' }, { email: { $gt: '' } }, { name: '   ' }])('rejects %o', async (body) => {
+    expect((await signup(body)).status).toBe(400)
+  })
+
+  it('lets only one of two simultaneous signups through', async () => {
+    await UserModel.init()
+    const statuses = (await Promise.all([signup({}), signup({})])).map((r) => r.status).sort()
+    expect(statuses).toEqual([201, 409])
+  })
+})

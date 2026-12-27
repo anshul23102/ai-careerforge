@@ -21,7 +21,8 @@ export async function parseResumeFile(filename: string, buffer: Buffer): Promise
       text = await parseDocx(buffer)
       break
     case '.doc':
-      text = await parseDoc(buffer)
+      // Some .doc files are really DOCX (a zip) with the old name
+      text = buffer.subarray(0, 2).toString('latin1') === 'PK' ? await parseDocx(buffer) : await parseDoc(buffer)
       break
     case '.rtf':
       text = parseRtf(buffer)

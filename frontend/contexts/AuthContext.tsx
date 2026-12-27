@@ -1,7 +1,7 @@
 'use client'
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import { signup as apiSignup, login as apiLogin, fetchMe, retryWhileWaking, BackendError, type AuthUser } from '../lib/backend'
+import { signup as apiSignup, login as apiLogin, fetchMe, retryWhileWaking, BACKEND_URL, BackendError, type AuthUser } from '../lib/backend'
 
 const TOKEN_STORAGE_KEY = 'ai-careerforge.token'
 
@@ -28,7 +28,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     async function restore() {
       try {
-        if (!stored) return
+        if (!stored) {
+          // Start waking the server now, so it is ready by the time a new
+          // visitor has read the page and filled in the form.
+          fetch(`${BACKEND_URL}/health`).catch(() => {})
+          return
+        }
         const { user } = await retryWhileWaking(() => fetchMe(stored), () => { if (!cancelled) setIsWaking(true) })
         if (cancelled) return
         setToken(stored)

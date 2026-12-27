@@ -15,7 +15,7 @@ Live app: https://ai-careerforge.vercel.app
 7. **Practice interview.** Five questions written from the candidate's own projects and gaps. Each answer is graded for substance, clarity, and specificity, and the result updates the score. Answers can be typed or spoken: the browser turns speech into text, and pace and filler words are counted on the device. After the feedback, any question can be tried again for practice without changing the score.
 8. **Resume rewrites.** On request, up to five weak lines are rewritten. Code drops any rewrite that adds a number or a meaningful word the resume does not contain, so missing facts appear as questions in brackets.
 9. **Progress.** Action plan tasks can be ticked off, reassessing starts from the previous answers, and the history page charts the score over time.
-10. **Sharing.** The owner can publish a read-only link and revoke it at any time. It never exposes the resume, contact links, resume quotes, self-ratings, job match, or interview answers.
+10. **Sharing.** The owner can publish a read-only link and revoke it at any time. It never exposes the resume, contact links, resume quotes, self-ratings, interview answers, or the job requirements. It shows the scores and the written feedback, which can mention your projects.
 11. **Data control.** Any assessment can be deleted, and an account can be deleted together with everything stored about it.
 12. **Sample report.** `/sample` shows a full report for a made-up candidate, with no account needed.
 
@@ -70,7 +70,7 @@ The repository is an npm workspaces monorepo:
 - SSRF: user-supplied portfolio URLs are restricted to http and https, resolved, and rejected if any address is private, loopback, link-local (including cloud metadata), or reserved. The connection then goes to the exact address that was checked, so a hostname cannot change its answer in between (DNS rebinding). The check repeats on every redirect, and pages are cut off at 2 MB. The headless browser can only reach the network through an in-process proxy that applies the same rules to every request, including WebSockets.
 - Rate limiting: separate limits for auth, assessment creation, resume parsing, and interviews. Signed-in limits apply per user, the rest per client IP, trusting exactly one proxy hop.
 - Transport and headers: strict CORS allow-list, Helmet on the API, CSP, HSTS, and frame protection on the frontend.
-- Input: Zod bounds on every assessment field, 1 MB JSON body cap, 5 MB upload cap, uploads parsed in memory and never written to disk.
+- Input: Zod bounds on every assessment field, 1 MB JSON body cap, 5 MB upload cap, uploads parsed in memory and never written to disk. Each upload is parsed in a separate thread with a time limit and no access to secrets, and a DOCX that would unpack to more than 40 MB is refused, so a hostile file cannot freeze or crash the server.
 - Errors: internal error detail is logged server-side and never returned to clients.
 - Containers: `.dockerignore` keeps `.env` files out of image layers.
 
@@ -132,7 +132,7 @@ cd frontend && npm run dev    # http://localhost:3000
 
 These are deliberate trade-offs or open items, listed so they are not surprises.
 
-- **Cold starts.** The backend runs on Render's free tier and sleeps after about 15 minutes idle, so the first request after a quiet period can take roughly 30 to 60 seconds. A scheduled GitHub Actions ping helps but GitHub does not guarantee the schedule.
+- **Cold starts.** The backend runs on Render's free tier and sleeps after about 15 minutes idle, so the first request after a quiet period can take roughly 30 to 60 seconds. Opening any page starts waking it, so it is usually ready by the time someone has signed up, and the app explains the wait and keeps retrying.
 - **Password reset email.** Resend's shared test sender only delivers to the account owner. Reset emails reach other users only after a sending domain is verified.
 - **No email verification.** Anyone can register with any address.
 - **Token storage.** The JWT is kept in `localStorage`, which is readable by any script on the page. The mitigations are a strict CSP, no `dangerouslySetInnerHTML`, and React's default escaping. Moving to httpOnly cookies would be stronger but needs cross-site cookie and CSRF handling.

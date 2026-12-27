@@ -1,8 +1,9 @@
 import { Router, type Request, type Response } from 'express'
 import multer from 'multer'
-import { parseResumeFile, MAX_FILE_SIZE_BYTES, ParseError } from '@ai-careerforge/parsers'
+import { MAX_FILE_SIZE_BYTES, ParseError } from '@ai-careerforge/parsers'
 import { requireAuth } from '../auth/requireAuth'
 import { resumeParseLimiter } from '../rateLimiters'
+import { parseResume } from '../services/resumeParser'
 
 export const resumeRouter = Router()
 
@@ -15,7 +16,7 @@ resumeRouter.post('/resume/parse', requireAuth, resumeParseLimiter, upload.singl
       return
     }
 
-    const text = await parseResumeFile(req.file.originalname, req.file.buffer)
+    const text = await parseResume(req.file.originalname, req.file.buffer)
     res.status(200).json({ text })
   } catch (error: unknown) {
     if (error instanceof ParseError) {

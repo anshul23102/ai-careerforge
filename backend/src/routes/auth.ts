@@ -14,6 +14,7 @@ export const authRouter = Router()
 
 const MIN_PASSWORD_LENGTH = 8
 const SALT_ROUNDS = 12
+const EMAIL_TAKEN = 'An account with this email already exists.'
 const RESET_TOKEN_TTL_MS = 15 * 60 * 1000
 
 // A hash of a password that never validates, used to run bcrypt.compare's
@@ -56,13 +57,18 @@ function toPublicUser(user: { _id: unknown; name: string; email: string }) {
 authRouter.post('/auth/signup', authLimiter, async (req: Request, res: Response) => {
   const { name, email, password } = req.body ?? {}
 
-  if (!name || !email || !password) {
+  if (!String(name ?? '').trim() || !email || !password) {
     res.status(400).json({ error: 'name, email, and password are required.' })
     return
   }
 
   if (String(name).trim().length > MAX_NAME_LENGTH || String(email).length > MAX_EMAIL_LENGTH) {
     res.status(400).json({ error: 'Name or email is too long.' })
+    return
+  }
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) {
+    res.status(400).json({ error: 'Please enter a valid email address.' })
     return
   }
 
@@ -77,12 +83,21 @@ authRouter.post('/auth/signup', authLimiter, async (req: Request, res: Response)
   const normalizedEmail = String(email).toLowerCase().trim()
   const existing = await UserModel.findOne({ email: normalizedEmail })
   if (existing) {
-    res.status(409).json({ error: 'An account with this email already exists.' })
+    res.status(409).json({ error: EMAIL_TAKEN })
     return
   }
 
   const passwordHash = await bcrypt.hash(String(password), SALT_ROUNDS)
-  const user = await UserModel.create({ name: String(name), email: normalizedEmail, passwordHash })
+  // Two signups at once can both pass the check above. The unique index lets
+  // only one through.
+  const user = await UserModel.create({ name: String(name), email: normalizedEmail, passwordHash }).catch((error) => {
+    if ((error as { code?: number }).code === 11000) return null
+    throw error
+  })
+  if (!user) {
+    res.status(409).json({ error: EMAIL_TAKEN })
+    return
+  }
 
   const token = signToken(String(user._id), user.tokenVersion)
   res.status(201).json({ token, user: toPublicUser(user) })
@@ -143,11 +158,11 @@ authRouter.post('/auth/forgot-password', authLimiter, async (req: Request, res: 
     const frontendUrl = process.env.FRONTEND_URL || 'https://ai-careerforge.vercel.app'
     const resetUrl = `${frontendUrl}/reset-password/${token}`
 
-    try {
-      await sendPasswordResetEmail(user.email, resetUrl)
-    } catch (error) {
+    // Not awaited: the wait would show in the response time that the account
+    // exists.
+    sendPasswordResetEmail(user.email, resetUrl).catch((error) => {
       console.error('Failed to send password reset email:', error)
-    }
+    })
   }
 
   res.status(200).json({ message: GENERIC_FORGOT_PASSWORD_MESSAGE })

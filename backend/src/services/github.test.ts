@@ -88,7 +88,7 @@ describe('repository ranking', () => {
     vi.stubGlobal('fetch', vi.fn()
       .mockResolvedValueOnce({ ok: true, json: async () => ({ name: 'Ada', public_repos: 1 }) })
       .mockResolvedValueOnce({ ok: true, json: async () => [repo('engine', 1)] })
-      .mockResolvedValueOnce({ ok: true, text: async () => '# Engine\n![badge](x.svg)\n```sh\nrm -rf\n```\nA [fast](http://x) solver.' }))
+      .mockResolvedValueOnce(new Response('# Engine\n![badge](x.svg)\n```sh\nrm -rf\n```\nA [fast](http://x) solver.')))
     expect(await fetchGitHubData('ada')).toContain('README: Engine A fast solver.')
   })
 })

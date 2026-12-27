@@ -12,8 +12,9 @@ const TAGS = 'resume|github_data|portfolio_data|job_description|answer|question'
 
 // Wraps untrusted text in a tag. Every tag the prompts use is removed from the
 // text first, so a resume can neither close its own fence nor fake another.
+// Something is left in its place, or "<res<resume>ume>" would heal into a tag.
 export function fence(tag: string, text: string): string {
-  return `<${tag}>\n${text.replace(new RegExp(`<\\s*/?\\s*(?:${TAGS})\\b[^>]*>`, 'gi'), '')}\n</${tag}>`
+  return `<${tag}>\n${text.replace(new RegExp(`<\\s*/?\\s*(?:${TAGS})\\b[^>]*>`, 'gi'), '[removed]')}\n</${tag}>`
 }
 
 export class AiBusyError extends Error {}

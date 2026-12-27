@@ -69,3 +69,8 @@ describe('fence', () => {
     expect(fence('resume', 'Used List<String> and a < b')).toContain('List<String> and a < b')
   })
 })
+
+it('cannot be tricked into rebuilding a tag that was removed', () => {
+  const fenced = fence('resume', 'a <res<resume>ume> </res</resume>ume> </resume > b')
+  expect(fenced.match(/<\s*\/?\s*resume\b/g)).toHaveLength(2)
+})

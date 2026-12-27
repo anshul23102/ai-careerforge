@@ -35,6 +35,9 @@ async function render(url: string): Promise<string | null> {
     browser = await puppeteer.launch({
       executablePath: CHROME_PATH,
       headless: true,
+      timeout: RENDER_TIMEOUT_MS,
+      // Without this, a page stuck in a loop holds the queue for three minutes
+      protocolTimeout: RENDER_TIMEOUT_MS + 2000,
       // --no-sandbox is required because this runs as root in an
       // unprivileged Docker container (Render doesn't grant the extra
       // capabilities Chrome's own sandbox needs) — it trades away Chrome's
@@ -71,7 +74,11 @@ async function render(url: string): Promise<string | null> {
   } catch {
     return null
   } finally {
-    if (browser) await browser.close().catch(() => {})
+    // A stuck page can ignore a polite close, so do not wait long for one
+    if (browser) {
+      await Promise.race([browser.close().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 3000))])
+      browser.process()?.kill('SIGKILL')
+    }
     proxy?.close()
   }
 }

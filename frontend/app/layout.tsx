@@ -11,6 +11,8 @@ const spaceGrotesk = Space_Grotesk({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://ai-careerforge.vercel.app"),
+  openGraph: { siteName: "AI CareerForge", type: "website" },
   title: "AI CareerForge - Interview Readiness",
   description: "Check your resume and projects against the job you want, then practice an interview built from your own work.",
 };

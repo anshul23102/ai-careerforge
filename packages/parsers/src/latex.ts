@@ -3,8 +3,10 @@ export function parseLatex(buffer: Buffer): string {
   let text = source
 
   // Keep only the body between \begin{document} and \end{document}, if present
-  const docMatch = text.match(/\\begin\{document\}([\s\S]*)\\end\{document\}/)
-  if (docMatch) text = docMatch[1]
+  const open = '\\begin{document}'
+  const start = text.indexOf(open)
+  const end = text.lastIndexOf('\\end{document}')
+  if (start !== -1 && end > start) text = text.slice(start + open.length, end)
 
   // Strip comments: an unescaped % to end of line (but not \%)
   text = text.replace(/(^|[^\\])%.*$/gm, '$1')
@@ -17,7 +19,7 @@ export function parseLatex(buffer: Buffer): string {
     .replace(/\\#/g, '#')
 
   // Drop environment markers (itemize, enumerate, etc.), keep their content
-  text = text.replace(/\\begin\{[^}]*\}(\[[^\]]*\])?/g, '').replace(/\\end\{[^}]*\}/g, '')
+  text = text.replace(/\\begin\{[^{}]*\}(\[[^[\]]*\])?/g, '').replace(/\\end\{[^{}]*\}/g, '')
 
   // \item -> a plain bullet
   text = text.replace(/\\item\s*/g, '- ')
@@ -25,7 +27,7 @@ export function parseLatex(buffer: Buffer): string {
   // Commands with a text argument, e.g. \textbf{x}, \section*{x} -> x.
   // Run repeatedly to unwrap nested commands like \textbf{\textit{x}}.
   for (let i = 0; i < 3; i++) {
-    text = text.replace(/\\[a-zA-Z]+\*?(\[[^\]]*\])?\{([^{}]*)\}/g, '$2')
+    text = text.replace(/\\[a-zA-Z]+\*?(\[[^[\]]*\])?\{([^{}]*)\}/g, '$2')
   }
 
   // Remaining argument-less commands (e.g. \\, \newpage) - drop them

@@ -40,6 +40,8 @@ export async function startSafeProxy(): Promise<{ port: number; close: () => voi
       if (!WEB_PORTS.has(port)) throw new Error('blocked')
       const { address, family } = await resolvePublicAddress(target.hostname)
 
+      // The browser may have given up while the name was being resolved
+      if (client.destroyed) return
       const upstream = net.connect({ host: address, port, family })
       sockets.add(upstream)
       let received = 0

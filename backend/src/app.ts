@@ -32,7 +32,7 @@ export function createApp(): Express {
   )
   app.use(cors(corsOptions))
   if (process.env.VITEST !== 'true') {
-    // Skip the keep-alive workflow's /health pings so real traffic doesn't
+    // Skip Render's and the site's /health pings so real traffic doesn't
     // get drowned out in Render's log stream.
     app.use(morgan('combined', { skip: (req) => req.path === '/health' }))
   }

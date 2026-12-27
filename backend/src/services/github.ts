@@ -31,6 +31,7 @@ interface GitHubUser {
 const TOP_REPOS = 6
 const READMES = 3
 const README_CHARS = 500
+const README_BYTES = 20_000
 const TIMEOUT_MS = 8000
 
 // Accepts a profile link, a link to any page under it, or a bare username.
@@ -61,15 +62,27 @@ function get(path: string, accept?: string): Promise<Response> {
   })
 }
 
+// A README can be any size. Only the start is needed, so only that is read.
+async function readStart(res: Response, limit: number): Promise<string> {
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for await (const chunk of res.body ?? []) {
+    chunks.push(chunk)
+    size += chunk.length
+    if (size >= limit) break
+  }
+  return Buffer.concat(chunks).subarray(0, limit).toString('utf8')
+}
+
 async function readmeExcerpt(username: string, repo: string): Promise<string> {
   try {
     const res = await get(`/repos/${username}/${encodeURIComponent(repo)}/readme`, 'application/vnd.github.raw+json')
     if (!res.ok) return ''
-    return (await res.text())
+    return (await readStart(res, README_BYTES))
       .replace(/```[\s\S]*?```/g, ' ')
-      .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-      .replace(/<[^>]+>/g, ' ')
+      .replace(/!\[[^[\]]*\]\([^)]*\)/g, ' ')
+      .replace(/\[([^[\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/<[^<>]+>/g, ' ')
       .replace(/[#*_`>|]+/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()

@@ -27,3 +27,13 @@ describe('stripHtmlToText', () => {
     expect(stripHtmlToText(html)).toBe('')
   })
 })
+
+it.each(['<', '<a ', '<!--', '<script>', '<script></script', '<style ', '&a'])('stays fast on repeated %s', (piece) => {
+  const started = Date.now()
+  stripHtmlToText(piece.repeat(Math.ceil(2_000_000 / piece.length)))
+  expect(Date.now() - started).toBeLessThan(1500)
+})
+
+it('drops an unclosed script instead of showing its code', () => {
+  expect(stripHtmlToText('Hello<script>secret()')).toBe('Hello')
+})

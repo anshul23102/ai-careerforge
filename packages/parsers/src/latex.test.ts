@@ -23,3 +23,9 @@ describe('parseLatex', () => {
     expect(text).not.toContain('\\section')
   })
 })
+
+it.each(['\\a[', '\\begin{a}[', '\\begin{document}', '\\a{', '\\begin{'])('stays fast on repeated %s', (piece) => {
+  const started = Date.now()
+  parseLatex(Buffer.from(piece.repeat(Math.ceil(1_000_000 / piece.length))))
+  expect(Date.now() - started).toBeLessThan(1500)
+})
