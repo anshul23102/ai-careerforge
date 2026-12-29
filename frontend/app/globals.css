@@ -71,18 +71,18 @@ h1, h2, h3, h4, h5, h6 {
 ::-webkit-scrollbar-thumb { background: rgba(110,180,255,0.2); border-radius: 99px; }
 ::-webkit-scrollbar-thumb:hover { background: rgba(110,180,255,0.4); }
 
-/* ── Glassmorphism ── */
+/* ── Glassmorphism ──
+   Write only the standard property. The build adds the Safari one, and when
+   both are written here it keeps just Safari's, so Chrome lost the blur. */
 .glass {
   background: rgba(255, 255, 255, 0.04);
   backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .glass-strong {
   background: rgba(255, 255, 255, 0.06);
   backdrop-filter: blur(40px) saturate(180%);
-  -webkit-backdrop-filter: blur(40px) saturate(180%);
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
@@ -90,7 +90,6 @@ h1, h2, h3, h4, h5, h6 {
 .glass-nav {
   background: rgba(6, 6, 15, 0.97);
   backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
 

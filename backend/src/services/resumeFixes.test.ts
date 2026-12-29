@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { keepHonestFixes } from './resumeFixes'
+import { dutyLines, keepHonestFixes } from './resumeFixes'
 
 const resume = 'Worked on backend APIs for the billing team. Fixed 14 bugs in Express. Helped with testing of the app.'
 const fix = (original: string, rewrite: string) => ({ original, problem: 'Vague.', rewrite })
@@ -23,5 +23,26 @@ describe('keepHonestFixes', () => {
     expect(keepHonestFixes([
       fix('Fixed 14 bugs in Express.', 'Fixed 14 bugs in Express.'),
     ], resume)).toEqual([])
+  })
+
+  it('replaces a problem that talks about our own rules', () => {
+    for (const problem of ['The verb "Made" is not allowed.', 'Uses an unsupported verb and lacks detail.', 'Missing brackets.']) {
+      const [kept] = keepHonestFixes([{ original: 'Helped with testing of the app.', problem, rewrite: 'Tested the app [how?]' }], resume)
+      expect(kept.problem).toBe('A recruiter cannot tell what you did here, or what came of it.')
+    }
+    const [kept] = keepHonestFixes([fix('Helped with testing of the app.', 'Tested the app [how?]')], resume)
+    expect(kept.problem).toBe('Vague.')
+  })
+})
+
+describe('dutyLines', () => {
+  it('finds lines that name a duty and no result', () => {
+    expect(dutyLines([
+      'EXPERIENCE',
+      '- Worked on APIs and helped the team with various tasks.',
+      '\u2022 Responsible for database related work.',
+      '- Worked on search, cutting load time by 40%.',
+      '- Built a REST API with Express.',
+    ].join('\n'))).toEqual(['Worked on APIs and helped the team with various tasks.', 'Responsible for database related work.'])
   })
 })

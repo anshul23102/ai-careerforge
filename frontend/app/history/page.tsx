@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { Clock, ArrowRight, Brain, Trash2 } from 'lucide-react'
@@ -19,6 +19,8 @@ export default function HistoryPage() {
   const [deletePassword, setDeletePassword] = useState('')
   const [deleteError, setDeleteError] = useState('')
   const [isDeleting, setIsDeleting] = useState(false)
+  // Stops the login check below from taking over once the account is gone.
+  const isLeaving = useRef(false)
 
   async function handleDeleteAssessment(id: string) {
     if (!token) return
@@ -37,6 +39,7 @@ export default function HistoryPage() {
     setIsDeleting(true)
     try {
       await deleteAccount(token, deletePassword)
+      isLeaving.current = true
       logout()
       router.push('/')
     } catch (err) {
@@ -49,7 +52,7 @@ export default function HistoryPage() {
   useEffect(() => {
     if (isAuthLoading) return
     if (!token) {
-      router.push('/login')
+      if (!isLeaving.current) router.push('/login')
       return
     }
     listAssessments(token)

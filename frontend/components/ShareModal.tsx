@@ -19,6 +19,8 @@ interface ShareModalProps {
 export default function ShareModal({ result, candidateName, resolveShareUrl, onClose }: ShareModalProps) {
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState('')
+  // Set when the browser refuses to copy, so the link can be copied by hand.
+  const [linkToCopy, setLinkToCopy] = useState('')
   const dims = [
     { label: 'Technical', value: result.dimensions.technical, color: '#6eb4ff' },
     { label: 'Resume', value: result.dimensions.resume, color: '#a5b4fc' },
@@ -44,9 +46,14 @@ export default function ShareModal({ result, candidateName, resolveShareUrl, onC
     setError('')
     try {
       const url = await getShareUrl()
-      await navigator.clipboard.writeText(url)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
+      try {
+        await navigator.clipboard.writeText(url)
+        setLinkToCopy('')
+        setCopied(true)
+        setTimeout(() => setCopied(false), 2000)
+      } catch {
+        setLinkToCopy(url)
+      }
     } catch {
       setError('Could not create the share link. Please try again.')
     } finally {
@@ -231,6 +238,13 @@ export default function ShareModal({ result, candidateName, resolveShareUrl, onC
         </div>
 
         {error && <p role="alert" className="text-red-400 text-sm mb-4">{error}</p>}
+
+        {linkToCopy && (
+          <div role="status" className="mb-4">
+            <label htmlFor="share-link" className="block text-sm text-white/70 mb-2">Your link is ready, but the browser blocked copying. Copy it here:</label>
+            <input id="share-link" readOnly className="input-field" value={linkToCopy} onFocus={(e) => e.target.select()} />
+          </div>
+        )}
 
         {/* Share options */}
         <div className="space-y-3">

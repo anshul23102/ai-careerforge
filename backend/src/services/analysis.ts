@@ -8,7 +8,7 @@ import { jobMatchScore, withTotals } from './scoring'
 
 // Bump whenever the prompt or output schema changes, so stored results can be
 // traced back to the prompt that produced them.
-export const PROMPT_VERSION = '2026-12-v3'
+export const PROMPT_VERSION = '2026-12-v4'
 
 // Keeps one request inside the free tier's 8,000 tokens per minute.
 const MAX_RESUME = 9000
@@ -20,7 +20,7 @@ Rules:
 - Judge what is shown, not what is claimed. A skill listed with no project or result behind it is weak evidence.
 - Every quote must be copied word for word from the named source, at most 20 words. Use null when nothing supports the point. Never invent a quote.
 - Be specific to this person. Name their actual projects and technologies. No generic advice.
-- Address the candidate as "you". Never use their name. Write plain English without em dashes.
+- Write every sentence TO the candidate: "You show...", never "The candidate shows..." or "They show...". Never use their name. Write plain English without em dashes.
 - Respond with a single JSON object only.`
 
 export interface Enrichment {
@@ -73,8 +73,8 @@ Return JSON with exactly this shape:
   "job_requirements": ${hasJob ? '[{"requirement": "short phrase", "importance": "must|nice", "status": "met|partial|missing", "quote": "exact words showing it, or null", "source": "resume|github|portfolio or null", "advice": "one sentence on how to close or present this"}]' : 'null'},
   "improvements": [{"area": "short", "suggestion": "concrete action", "priority": "High|Medium|Low"}],
   "action_plan": [{"timeframe": "This week", "tasks": ["..."]}, {"timeframe": "Next 2 to 3 weeks", "tasks": ["..."]}, {"timeframe": "Next 1 to 2 months", "tasks": ["..."]}],
-  "summary": "2-3 sentences on where they stand",
-  "verdict": "one honest sentence on how an interviewer would see them today"
+  "summary": "2-3 sentences telling them where they stand, starting with You",
+  "verdict": "one honest sentence: An interviewer would see you as..."
 }
 Give 3 strengths, all 5 skills_check entries, 3-4 improvements, 2-3 tasks per timeframe${hasJob ? ', and the 5-8 most important job requirements' : ''}.`
 }

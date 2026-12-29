@@ -94,9 +94,9 @@ export default function ResultsPage() {
   return (
     <>
       {assessment.isPublic && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 glass-strong rounded-2xl px-5 py-3 flex items-center gap-4 text-sm" style={{ border: '1px solid rgba(255,255,255,0.12)' }}>
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-max max-w-[92vw] rounded-2xl px-5 py-3 flex items-center gap-4 text-sm" style={{ background: '#12141f', border: '1px solid rgba(255,255,255,0.12)' }}>
           <span className="text-white/70">This result has a public link.</span>
-          <button type="button" onClick={handleStopSharing} className="font-semibold text-red-400 hover:text-red-300">
+          <button type="button" onClick={handleStopSharing} className="font-semibold whitespace-nowrap text-red-400 hover:text-red-300">
             Stop sharing
           </button>
         </div>
